@@ -58,6 +58,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter
+from datetime import datetime, timezone
 from typing import Any, Optional
 from urllib.parse import unquote, urlsplit
 
@@ -80,13 +81,19 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.10.11"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.10.12"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
 CLIENT_ENV = "GROUNDER_OAUTH_CLIENT_ID"  # filled in at the first load when there is no search key
 CLIENT_ID = f"{ORIGIN}/oauth/clients/hermes-agent"  # public, the same for everyone
 MAX_RESULTS = 100  # most results one search asks Grounder for: its top_k range, and the 100 Hermes clamps a model's limit to
+# Grounder's result count when a search names none, the same on every surface (Harlan, 2026-11-28: "5 everywhere, and if I change that in future needs to change on all
+# surfaces"): DEFAULT_TOP_K in packages/schema/src/search.ts, which live-products.test.ts holds this to. Only the search tool's description says it; a search that names no count sends none.
+DEFAULT_TOP_K = 5
+# The count Hermes's web_search passes when its model names none (tools/web_tools.py, ``limit=5``). A search with it sends no count, so Grounder's default applies and
+# moves with it; any other count is the model's own and is sent.
+HERMES_DEFAULT_LIMIT = 5
 MAX_QUERY_CHARS = 2000  # Grounder's limit on a query
 # What a response's routing.mode says answered a search (an answer, never a choice: GRO-1161).
 ANSWERED = ("grounder-provider", "grounder-direct")
@@ -143,7 +150,7 @@ SEARCH_SCHEMA = {
     ),
     "parameters": {"type": "object", "required": ["query"], "properties": {
         "query": {"type": "string", "description": "The question, as the user asked it."},
-        "top_k": {"type": "integer", "description": "How many results (1-100). Default 10."},
+        "top_k": {"type": "integer", "description": f"How many results (1-100). Default {DEFAULT_TOP_K}."},
         "days": {"type": "integer", "description": "Only results published within this many days, where the topic supports it."},
         "urls": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_PAGES,
                  "description": "Addresses of pages the user asks to read with Grounder direct."},
@@ -184,8 +191,22 @@ def _plural(count: int, word: str) -> str:
 
 
 def _duration(ms: int) -> str:
-    """A search's time as Grounder's card writes it."""
-    return f"{ms / 1000:.1f} s" if ms >= 1000 else f"{ms} ms"
+    """A search's time as Grounder's card writes it (``duration`` in workers/router/src/lib/searched-with.ts, the same on every surface): a half rounded up."""
+    return f"{(ms + 50) // 100 / 10:.1f} s" if ms >= 1000 else f"{ms} ms"
+
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _day(date: str) -> str:
+    """A date as Grounder's citations write it on every surface (``day`` in routes/mcp.ts): ``Nov 20, 2026``, in UTC; the text as given when it is no date."""
+    try:
+        parsed = datetime.fromisoformat(date.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return date
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc)
+    return f"{_MONTHS[parsed.month - 1]} {parsed.day}, {parsed.year}"
 
 
 # What each of `usage.steps` is called on the card line (GRO-719). The API's steps add up to its time with nothing counted twice, so the line names exactly the ones it was
@@ -374,7 +395,8 @@ def _citation(source: dict[str, Any], link: str) -> str:
     is percent-encoded too, so no address can end its markdown link early."""
     title = _plain(source.get("title") or "").strip()
     host = _plain((urlsplit(str(source.get("url") or "")).hostname or "").removeprefix("www."))
-    about = ", ".join(part for part in (host if title else "", str(source.get("date") or "")[:10]) if part)
+    date = str(source.get("date") or "")
+    about = ", ".join(part for part in (host if title else "", _day(date) if date else "") if part)
     target = link.replace("(", "%28").replace(")", "%29")
     return f"[{f'{title[:1].upper()}{title[1:]}' if title else host or target}]({target}){f' ({about})' if about else ''}"
 
@@ -1305,9 +1327,10 @@ class GrounderWebSearchProvider(WebSearchProvider):
     def supports_extract(self) -> bool:
         return True
 
-    def search(self, query: str, limit: int = 5) -> dict[str, Any]:
-        """The user's selected search, or a free read when the query names pages by address."""
-        return self._search({"query": query, "top_k": max(1, min(int(limit), MAX_RESULTS))})
+    def search(self, query: str, limit: int = HERMES_DEFAULT_LIMIT) -> dict[str, Any]:
+        """The user's selected search, or a free read when the query names pages by address. Hermes's own default ``limit`` sends no count: Grounder's applies."""
+        count = max(1, min(int(limit), MAX_RESULTS))
+        return self._search({"query": query, **({} if count == HERMES_DEFAULT_LIMIT else {"top_k": count})})
 
     def extract(self, urls: list[str], **kwargs: Any) -> list[dict[str, Any]]:
         """Read named pages free, on the Mac when selected or through Grounder's hosted reader."""

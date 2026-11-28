@@ -33,3 +33,23 @@ def test_the_plugin_reads_the_search_the_server_answers(plugin, stub, free):
     assert found["success"]
     rows = found["data"]["web"]
     assert [(row["url"], row["title"]) for row in rows] == [(row["url"], row["title"]) for row in recorded["answer"]["results"]]
+
+
+# What every surface shows a person for a search, in the server's words (GRO-1183): the "Searched with" line Hermes writes under an answer and a citation in its
+# Sources list are the server's, recorded into api_shapes.json `display` by workers/router/test/surface-parity.test.ts. The MCP card and the LiteLLM provider say the same.
+DISPLAY = SHAPES["display"]
+
+
+@pytest.mark.parametrize("case", DISPLAY["searched_with"], ids=lambda case: case["name"])
+def test_the_line_under_an_answer_is_the_servers(plugin, case):
+    provider = plugin.provider
+    summary = provider._summary(case["answer"], case["shown"], case.get("sent") or {})
+    summary["pages"] = {f"https://example.com/{n}" for n in range(case["shown"])}
+    assert provider._card_line([summary]) == case["line"]
+
+
+@pytest.mark.parametrize("case", DISPLAY["citations"], ids=lambda case: case["result"]["url"])
+def test_a_citation_is_the_servers(plugin, case):
+    result = case["result"]
+    source = {"title": result["title"], "url": result["url"], "date": result["published_date"] or ""}
+    assert plugin.provider._citation(source, result["url"]) == case["citation"]

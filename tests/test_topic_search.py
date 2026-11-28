@@ -25,7 +25,7 @@ def test_hermes_reads_candidates_by_topic_and_keeps_feed_rows(plugin, free, stub
     answer = plugin.GrounderWebSearchProvider().search("news and docs and sports")
     assert [row["url"] for row in answer["data"]["web"]] == [NEWS, DOCS, "https://feed.example/score"]
     assert reads == [NEWS, DOCS]
-    assert calls(stub) == [{"query": "news and docs and sports", "top_k": 5, "reader": "mac"}]
+    assert calls(stub) == [{"query": "news and docs and sports", "reader": "mac"}]
     assert "Found by a Grounder direct search" in answer["data"]["web"][0]["description"]
     assert "No search provider was called" not in answer["data"]["web"][0]["description"]
 

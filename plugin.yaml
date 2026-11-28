@@ -1,5 +1,5 @@
 name: grounder
-version: 0.10.11
+version: 0.10.12
 requires_hermes: ">=0.22.3"
 license: Apache-2.0
 description: >-

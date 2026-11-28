@@ -346,7 +346,7 @@
       "status": "ok",
       "latency_ms": 0,
       "result_count": 2,
-      "results_requested": 10,
+      "results_requested": 5,
       "unique_result_count": 2,
       "topic": "source.example",
       "source": "source.example"
@@ -371,5 +371,212 @@
    "request_id": "-",
    "citation_request": "Cite every result your answer uses by its \"Cite as\" line (its title linked, then its site and its date), in this answer and in every later one in this chat, not only the first."
   }
+ },
+ "display": {
+  "about": "Written by workers/router/test/surface-parity.test.ts from lib/searched-with.ts and the MCP citation; never by hand. tests/test_server_shapes.py replays each case through the plugin, which must say the same.",
+  "searched_with": [
+   {
+    "name": "provider, one site, steps",
+    "answer": {
+     "routing": {
+      "mode": "grounder-provider"
+     },
+     "topics": [
+      {
+       "id": "source.example",
+       "source": "source.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "ok",
+       "result_count": 2
+      }
+     ],
+     "usage": {
+      "latency_ms": 1412,
+      "steps": [
+       {
+        "step": "choose",
+        "latency_ms": 340
+       },
+       {
+        "step": "sources",
+        "latency_ms": 1036
+       },
+       {
+        "step": "answer",
+        "latency_ms": 36
+       }
+      ]
+     }
+    },
+    "shown": 2,
+    "line": "Searched with Grounder provider · via source.example · 2 sources · 1.4 s (choosing sources 340 ms, sources 1.0 s, answer 36 ms)"
+   },
+   {
+    "name": "direct, three sites, a half second",
+    "answer": {
+     "routing": {
+      "mode": "grounder-direct"
+     },
+     "topics": [
+      {
+       "id": "a.example",
+       "source": "a.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "ok",
+       "result_count": 2
+      },
+      {
+       "id": "b.example",
+       "source": "b.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "ok",
+       "result_count": 2
+      },
+      {
+       "id": "c.example",
+       "source": "c.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "ok",
+       "result_count": 2
+      }
+     ],
+     "usage": {
+      "latency_ms": 1250,
+      "steps": [
+       {
+        "step": "read",
+        "latency_ms": 1250
+       },
+       {
+        "step": "unknown",
+        "latency_ms": 5
+       },
+       {
+        "step": "pages",
+        "latency_ms": 0
+       }
+      ]
+     }
+    },
+    "shown": 3,
+    "line": "Searched with Grounder direct · via a.example, b.example +1 · 3 sources · 1.3 s (page read 1.3 s)"
+   },
+   {
+    "name": "a site not reached and one that failed",
+    "answer": {
+     "routing": {
+      "mode": "grounder-provider"
+     },
+     "topics": [
+      {
+       "id": "a.example",
+       "source": "a.example",
+       "server": "exa",
+       "reached": "none",
+       "status": "ok",
+       "result_count": 2
+      },
+      {
+       "id": "b.example",
+       "source": "b.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "error",
+       "result_count": 2
+      },
+      {
+       "id": "c.example",
+       "source": "c.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "ok",
+       "result_count": 2
+      }
+     ],
+     "usage": {
+      "latency_ms": 950,
+      "steps": []
+     }
+    },
+    "shown": 1,
+    "line": "Searched with Grounder provider · via c.example · 1 source · 950 ms"
+   },
+   {
+    "name": "no mode, a site asked for",
+    "answer": {
+     "routing": {},
+     "topics": [
+      {
+       "id": "d.example",
+       "source": "d.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "ok",
+       "result_count": 2
+      }
+     ],
+     "usage": {
+      "latency_ms": 0
+     }
+    },
+    "shown": 1,
+    "sent": {
+     "site": "d.example"
+    },
+    "line": "Searched with Grounder direct · via d.example · 1 source"
+   },
+   {
+    "name": "nothing answered",
+    "answer": {
+     "routing": {
+      "mode": "grounder-provider"
+     },
+     "topics": [],
+     "usage": {
+      "latency_ms": 20050
+     }
+    },
+    "shown": 0,
+    "line": "Searched with Grounder provider · 0 sources · 20.1 s"
+   }
+  ],
+  "citations": [
+   {
+    "result": {
+     "title": "negligence",
+     "url": "https://www.law.cornell.edu/wex/negligence",
+     "published_date": "2026-10-12"
+    },
+    "citation": "[Negligence](https://www.law.cornell.edu/wex/negligence) (law.cornell.edu, Oct 12, 2026)"
+   },
+   {
+    "result": {
+     "title": "A page",
+     "url": "https://example.com/a",
+     "published_date": "2026-11-21T23:30:00Z"
+    },
+    "citation": "[A page](https://example.com/a) (example.com, Nov 21, 2026)"
+   },
+   {
+    "result": {
+     "title": "",
+     "url": "https://www.example.org/b",
+     "published_date": null
+    },
+    "citation": "[example.org](https://www.example.org/b)"
+   },
+   {
+    "result": {
+     "title": "No date",
+     "url": "https://example.net/c",
+     "published_date": null
+    },
+    "citation": "[No date](https://example.net/c) (example.net)"
+   }
+  ]
  }
 }

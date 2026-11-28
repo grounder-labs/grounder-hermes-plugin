@@ -34,7 +34,7 @@ def test_with_no_key_and_no_sign_in_a_search_is_a_free_search_that_carries_no_cr
     assert [call["provider"] for call in free.calls] == ["grounder"]  # signing in was tried first, and Hermes had no grant
     request = _searches(stub)[0]
     assert not {name.lower() for name in request["headers"]} & {"authorization", "cookie"}
-    assert json.loads(request["body"]) == {"query": "q", "top_k": 5}  # no option that cuts what Grounder returns
+    assert json.loads(request["body"]) == {"query": "q"}  # no option that cuts what Grounder returns, and Hermes's default limit sends no count (Grounder's applies)
     assert request["headers"]["User-Agent"] == plugin.provider.USER_AGENT
 
 
@@ -48,7 +48,7 @@ def test_a_page_read_with_no_key_and_no_sign_in_is_free_too(plugin, stub, free):
 def test_a_free_search_ignores_legacy_provider_configuration(plugin, stub, free, tmp_path):
     (tmp_path / "config.yaml").write_text(yaml.safe_dump({"web": {"grounder": {"preset": "deep", "server": "provider:exa"}}}))
     plugin.GrounderWebSearchProvider().search("q")
-    assert json.loads(_searches(stub)[0]["body"]) == {"query": "q", "top_k": 5}
+    assert json.loads(_searches(stub)[0]["body"]) == {"query": "q"}
 
 
 def test_a_free_search_ignores_retired_routing_fields(plugin, stub, free):
@@ -266,7 +266,9 @@ def test_query_is_cut_to_2000_characters_and_the_limit_kept_in_range(plugin, stu
     assert len(rows) == 1
     assert json.loads(_searches(stub)[0]["body"]) == {"query": "é" * 2000, "top_k": 1}
     provider.search("q")
-    assert json.loads(_searches(stub)[1]["body"])["top_k"] == 5
+    assert "top_k" not in json.loads(_searches(stub)[1]["body"]), "Hermes's own default limit sends no count, so Grounder's default applies and moves with it"
+    provider.search("q", limit=7)
+    assert json.loads(_searches(stub)[2]["body"])["top_k"] == 7, "a count the model names is sent"
 
 
 def test_user_agent_names_the_plugin_at_its_manifest_version_on_both_paths(plugin, stub, hermes, monkeypatch):
@@ -290,7 +292,7 @@ def test_key_in_environment_wins_and_goes_without_hermes(plugin, stub, hermes, k
     assert hermes.calls == []
     request = _searches(stub)[0]
     assert request["headers"]["Authorization"] == f"Bearer {keyed}"
-    assert json.loads(request["body"]) == {"query": "q", "top_k": 5}
+    assert json.loads(request["body"]) == {"query": "q"}
 
 
 def _said(result):
