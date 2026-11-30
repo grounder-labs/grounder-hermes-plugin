@@ -81,7 +81,7 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.10.12"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.10.13"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
@@ -747,6 +747,16 @@ def _act(message: str, url: str = "") -> _Act:
     failure = _Act(message)
     failure.url = url
     return failure
+
+
+def _closed_words(body: dict[str, Any]) -> list[str]:
+    """What Grounder says of a source closed to it (GRO-1214): each site the question named that its owner keeps Grounder from, with why, and the answer's note.
+    Tell the user, as the server's tool text says: searching again does not reach a closed source."""
+    words = [f"{entry['site']} is closed to Grounder: {entry['reason']}." for entry in _listed(body.get("closed"))
+             if isinstance(entry, dict) and entry.get("site") and entry.get("reason")]
+    if isinstance(body.get("note"), str) and body["note"].strip():
+        words.append(body["note"].strip())
+    return words
 
 
 def _notice(failure: str, kind: str = "act") -> dict[str, Any]:
@@ -1645,7 +1655,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
         if body is None:
             return _notice(error) if isinstance(error, _Act) else _fail(error or "Grounder returned no answer")
         if body.get("no_topic"):
-            return _notice("No topic fits this question, so no source was asked and nothing was charged.", "no_topic")
+            return _notice(" ".join(["No topic fits this question, so no source was asked and nothing was charged.", *_closed_words(body)]), "no_topic")
         topics = [topic for topic in _listed(body.get("topics")) if isinstance(topic, dict)]
         results = _results(body)
         if not reading and isinstance(payload.get("top_k"), int):
@@ -1665,6 +1675,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
         notes = [str(topic["note"]) for topic in topics if topic.get("note")]
         if direct.get("note"):
             notes.append(str(direct["note"]))
+        notes.extend(_closed_words(body))
         if reading and not rows and not notes:
             notes.append("Grounder found no page it could read. It made no other search.")
         if first := _first_use_line(sent_via[-1] if sent_via else "free", bool(paid)):

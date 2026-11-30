@@ -57,3 +57,14 @@ def test_no_topic_is_a_grounder_notice_with_no_local_read_or_payment(plugin, fre
     assert data["grounder_notice"] == "no_topic"
     assert "nothing was charged" in data["web"][0]["description"]
     assert "grounder_payment" not in data and reads == []
+
+
+def test_a_closed_source_is_named_with_why_on_a_no_topic_answer_and_beside_results(plugin, free, stub):
+    """GRO-1214: a site the question named that its owner keeps Grounder from, and the note of a no-topic answer whose best source is closed, reach the model."""
+    reason = "its owner's terms do not allow Grounder to reach it without a licence"
+    note = f"No source Grounder can reach fits this question. The source that best fits it is closed to Grounder: {reason}."
+    stub.search_body = {"topics": [], "results": [], "no_topic": True, "closed": [{"site": "apnews.com", "reason": reason}], "note": note, "usage": {"cost_usd": 0}}
+    text = plugin.GrounderWebSearchProvider().search("ask apnews")["data"]["web"][0]["description"]
+    assert f"apnews.com is closed to Grounder: {reason}." in text and note in text
+    stub.search_body = {"topics": [], "results": [{"url": "https://x.com/a", "title": "A post", "content": "words"}], "closed": [{"site": "apnews.com", "reason": reason}], "usage": {"cost_usd": 0}}
+    assert f"apnews.com is closed to Grounder: {reason}." in plugin.GrounderWebSearchProvider().search("ask apnews")["data"]["note"]

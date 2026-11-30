@@ -126,7 +126,7 @@ Until you connect your account, your searches are Grounder's free searches.
 - `web_extract` reads the addresses you give it. With Grounder direct selected, your Mac reads them with Safari. Otherwise the hosted reader needs your Safari user agent and reads logged out.
 - `grounder_search` can specify a mode for one search, a date window, named pages or a site. To find a named page on a site, send the host in `site` and the question in `query`.
 
-A question that fits no topic gives a plain message with no results and no charge. Search results identify their topic and source. Grounder adds each cited source's title and link and a line identifying the search mode and source under the answer.
+A question that fits no topic gives a plain message with no results and no charge. A site you name that its owner keeps Grounder from is named in the message with why, and so is a closed best-fitting source. Search results identify their topic and source. Grounder adds each cited source's title and link and a line identifying the search mode and source under the answer.
 
 ## Choose how Grounder searches
 
