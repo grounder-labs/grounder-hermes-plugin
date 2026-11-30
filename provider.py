@@ -143,7 +143,7 @@ TOOLSET = "grounder"
 SEARCH_SCHEMA = {
     "name": SEARCH_TOOL,
     "description": (
-        "Better web routing. Use for questions that need current or verifiable information that Grounder has a source for. "
+        "The source, delivered straight to your agent. Use for questions that need current or verifiable information that Grounder has a source for. "
         "Grounder routes the question to the sources it chose, each reached by its stored method. Grounder direct finds a page and reads it on this Mac. "
         "Use urls when the user gives a page address, or site and query when they name a site without a page address. "
         "Reading a page named by address is free. " + direct_dev.SEARCH_PRICE
