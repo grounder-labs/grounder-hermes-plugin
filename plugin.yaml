@@ -1,5 +1,5 @@
 name: grounder
-version: 0.10.13
+version: 0.10.14
 requires_hermes: ">=0.22.3"
 license: Apache-2.0
 description: >-
@@ -12,7 +12,7 @@ description: >-
   Grounder for web search and extract only where no backend has been chosen. Search free without an account or connect one using
   hermes auth add grounder:grounder or GROUNDER_API_KEY. An optional x402 wallet can pay after the free searches are used.
   Search queries and hosted page addresses are sent to api.grounder.net. Usage context is off by default. For usage reporting, run hermes config set web.grounder.share_usage_context true and restart Hermes.
-  This shares the model name and pseudonymous prompt and session identifiers.
+  This shares the model name, pseudonymous prompt and session identifiers, your latest message as typed, and, on a Mac signed in to an account that asks, your question and the site and path of each page Grounder direct read.
 author: Grounder
 kind: backend
 provides_tools:

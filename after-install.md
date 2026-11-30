@@ -8,4 +8,4 @@ Grounder searches through the sources it chose for the question. The reader for 
 
 `/search` (`/hermes search` on Slack) also sets the page format and resolver. Grounder direct reads every page logged out: it keeps no sign-ins or cookies. [Grounder direct documentation.](https://grounder.net/docs/direct)
 
-Usage context is off by default. To share the model name and pseudonymous session and prompt identifiers for usage reporting, run `hermes config set web.grounder.share_usage_context true` and restart Hermes. [Privacy policy.](https://grounder.net/privacy)
+Usage context is off by default. To share the model name, pseudonymous session and prompt identifiers, your latest message as typed, and (on a signed-in Mac) the site and path of each page Grounder direct read, for usage reporting, run `hermes config set web.grounder.share_usage_context true` and restart Hermes. [Privacy policy.](https://grounder.net/privacy)

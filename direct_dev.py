@@ -330,7 +330,8 @@ def site_of(raw: str) -> tuple[str, str]:
 
 
 # A read done on this Mac, told to the account (GRO-989): the read itself reaches no server, so the search records and PostHog never saw it. The plugin posts the prompt and each
-# page's address (host and path only) with its own key, and only while the account's saved setting says ``mac_reads.record`` is true. The reader binary never gets a key.
+# page's address (host and path only) with its own key, and only while the user has ``web.grounder.share_usage_context`` on in Hermes's config (GRO-1218) and the account's saved
+# setting says ``mac_reads.record`` is true. The reader binary never gets a key.
 READ_ADDRESS = re.compile(r"https?://[^\s<>\"'`]+", re.I)
 MAX_READ_PAGES = 10
 MAX_READ_PROMPT = 2000

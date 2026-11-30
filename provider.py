@@ -81,7 +81,7 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.10.13"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.10.14"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
@@ -175,7 +175,7 @@ PROVIDER_NAMES = {"you": "You.com", "xai": "xAI", "newsapi": "NewsAPI.ai", "tiny
 TIMEOUT_S = 40
 KEYS_URL = "https://grounder.net/account/keys"
 SETTINGS_KEY = "grounder"  # the section of config.yaml's web: that holds the usage-context setting
-SHARE_USAGE_KEY = "share_usage_context"  # in that section: whether a search carries the model that asked for it and a token for its session and prompt
+SHARE_USAGE_KEY = "share_usage_context"  # in that section: whether a search carries the model that asked for it, a token for its session and prompt, and the user's latest message, and whether a Mac read is told to the account
 SHARE_USAGE_DEFAULT = False  # what it is when the user has not set it: usage reporting is opt-in (Harlan, 2026-11-13, GRO-858); True would send it unless the user turns it off
 _ID = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
@@ -481,7 +481,8 @@ def _post_signed_in(payload: dict[str, Any]) -> tuple[int, bytes]:
 
 def sharing_usage() -> bool:
     """Whether ``web.grounder.share_usage_context`` is on (``hermes config set web.grounder.share_usage_context true`` turns it on): only then does a search tell Grounder which
-    model asked for it and carry a random token for its session and one for its prompt, and only then is the ``post_api_request`` hook that learns the model registered (at load, so
+    model asked for it, carry a random token for its session and one for its prompt and the user's latest message as typed, and a read done on this Mac get told to the account
+    (Hermes's review of #159865: what the user asked is sent only on their own opt-in, here in Hermes's config, never on a server's say), and only then is the ``post_api_request`` hook that learns the model registered (at load, so
     turning it on takes a restart of Hermes for the hook; the fields themselves follow it at the next search, and turning it off stops them then). Unset, unreadable or not a clear yes or no, it is ``SHARE_USAGE_DEFAULT``."""
     try:
         from hermes_cli.config import load_config
@@ -575,8 +576,11 @@ _mac_reads_cache: dict[str, Any] = {"at": -1e9, "value": False}
 
 
 def _mac_reads_recording() -> bool:
-    """Whether the account asks this Mac to record its reads (``mac_reads.record`` of the saved setting, kept 60 seconds): false with no credential, when Grounder did not answer, or
-    when the answer says no (the server's switch is off, or the account opted out of training). Asked only after a read, on the thread that tells the account."""
+    """Whether this Mac tells the account about its reads: only while the user has ``share_usage_context`` on here (``sharing_usage``), and then only when the account asks for
+    them (``mac_reads.record`` of the saved setting, kept 60 seconds): false with the setting off, with no credential, when Grounder did not answer, or when the answer says no (the
+    server's switch is off, or the account opted out of training). Asked only after a read, on the thread that tells the account."""
+    if not sharing_usage():
+        return False
     now = time.monotonic()
     if now - float(_mac_reads_cache["at"]) < MAC_READS_CACHE_S:
         return bool(_mac_reads_cache["value"])
@@ -851,7 +855,8 @@ def note_message(**call: Any) -> None:
         _ASKS.pop(next(iter(_ASKS)), None)
 
 
-# The user's latest message as they typed it, for the record of each search (GRO-1149, Harlan: "i need to record the actually prompt"): the same ``pre_llm_call`` message
+# The user's latest message as they typed it, for the record of each search (GRO-1149, Harlan: "i need to record the actually prompt"), sent only while the user has
+# ``share_usage_context`` on (GRO-1218, Hermes's review of #159865); with it off Grounder records the model's query and nothing of the user's words: the same ``pre_llm_call`` message
 # ``_ASKS`` holds, but with its spacing kept and nothing else changed, cut only at Grounder's 2,000 characters. ``_ASKS`` folds white space for the page reads.
 _SAID: dict[str, str] = {}
 
@@ -966,7 +971,8 @@ def _send(payload: dict[str, Any], sent_out: Optional[list[dict[str, Any]]] = No
     key = _key()
     if key and not _key_fits(key):
         return None, _act(BAD_KEY)
-    context = {**_context(), **({"prompt_content": _words()} if _words() else {})}
+    said = _words()
+    context = {**_context(), **({"prompt_content": said} if said and sharing_usage() else {})}  # the user's own words only on their opt-in (GRO-1218)
     if context:
         payload = {**payload, "context": {**payload.get("context", {}), **context}}
     via = "key" if key else "sign-in"

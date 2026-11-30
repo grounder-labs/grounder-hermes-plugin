@@ -1127,9 +1127,10 @@ def test_a_search_carries_usage_context_only_when_share_usage_context_is_on_and_
     assert plugin.provider.sharing_usage() is False and context() == [None, None]
 
 
-def test_every_search_carries_the_users_own_message_as_prompt_content_and_a_search_with_none_carries_nothing(plugin, stub, keyed, monkeypatch):
+def test_the_users_own_message_goes_as_prompt_content_only_on_their_opt_in_and_a_search_with_none_carries_nothing(plugin, stub, keyed, monkeypatch, tmp_path):
     """GRO-1149: Grounder recorded the model's query as the user's prompt for every search a Hermes made, because the plugin sent no user words. The message Hermes's
-    pre_llm_call hook gives is sent on every search, spacing kept; with no message (a job, a session Hermes named nothing for) nothing is sent in its place."""
+    pre_llm_call hook gives is sent, spacing kept, but only while the user has share_usage_context on (GRO-1218, Hermes's review of #159865); with it off, or with no
+    message (a job, a session Hermes named nothing for), nothing is sent in its place."""
     provider_module = sys.modules[plugin.GrounderWebSearchProvider.__module__]
     monkeypatch.setenv("HERMES_SESSION_ID", "words-session")
     provider = plugin.GrounderWebSearchProvider()
@@ -1141,9 +1142,15 @@ def test_every_search_carries_the_users_own_message_as_prompt_content_and_a_sear
             out.append(json.loads(_searches(stub)[-1]["body"]))
         return out
 
-    assert all("prompt_content" not in (body.get("context") or {}) for body in sent())  # no message yet: nothing stands in for the user's words
     typed = "who won the  thanksgiving dog show?\nwas it a corgi"
     provider_module.note_message(session_id="words-session", user_message=typed)
+    assert all("prompt_content" not in (body.get("context") or {}) for body in sent())  # off by default: the user's words stay home
+    _share_usage(tmp_path, False)
+    assert all("prompt_content" not in (body.get("context") or {}) for body in sent())
+    _share_usage(tmp_path, True)
+    monkeypatch.setenv("HERMES_SESSION_ID", "quiet-session")
+    assert all("prompt_content" not in (body.get("context") or {}) for body in sent())  # no message yet: nothing stands in for the user's words
+    monkeypatch.setenv("HERMES_SESSION_ID", "words-session")
     for body in sent():
         assert body["context"]["prompt_content"] == typed and body["query"] == "a model's rewritten query"
     provider_module.note_message(session_id="words-session", user_message=[{"type": "text", "text": "second "}, {"type": "text", "text": "message"}])

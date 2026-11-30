@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """A read done on this Mac, told to the account (GRO-989): the prompt and each page's host and path, never page text, posted by the plugin itself with its own key, and only while the
-account's saved setting says ``mac_reads.record`` is true. A Mac with no account sends nothing, and the reader binary never holds a key. The reads and the account are stand-ins."""
+user has ``web.grounder.share_usage_context`` on in Hermes's config (GRO-1218) and the account's saved setting says ``mac_reads.record`` is true. A Mac with no account sends nothing, and the reader binary never holds a key. The reads and the account are stand-ins."""
 
 import io
 import json
@@ -18,6 +18,7 @@ def told(plugin, monkeypatch):
     state = {"record": True, "sent": []}
     pr = plugin.provider
     pr._mac_reads_cache.update(at=-1e9, value=False)
+    monkeypatch.setattr(pr, "sharing_usage", lambda: True)  # the user opted in; test_nothing_is_sent_without_the_users_own_opt_in plays one who did not
     monkeypatch.setattr(plugin.direct_dev, "spawn", lambda work: work())
     monkeypatch.setattr(pr, "_settings_call", lambda method, body=None: ({"search": {"mode": "grounder-direct"}, "mac_reads": {"record": state["record"]}}, None))
     monkeypatch.setattr(plugin.direct_dev, "read_sender", lambda body, timeout: state["sent"].append(body) or True)
@@ -39,6 +40,16 @@ def test_nothing_is_sent_while_the_account_says_not_to_record(plugin, hermes, de
     told["record"] = False
     plugin.GrounderWebSearchProvider().search(f"what is new on {PAGE}", limit=5)
     assert told["sent"] == []
+
+
+def test_nothing_is_sent_without_the_users_own_opt_in_even_when_the_account_asks(plugin, hermes, dev_on, reads, told, monkeypatch):
+    """Hermes's review of #159865 (GRO-1218): a server-side flag alone never turns the reports on; the user's own ``share_usage_context`` does, and it is off by default."""
+    asked = []
+    monkeypatch.setattr(plugin.provider, "sharing_usage", lambda: False)
+    monkeypatch.setattr(plugin.provider, "_settings_call", lambda method, body=None: asked.append(method) or ({"search": {}, "mac_reads": {"record": True}}, None))
+    plugin.provider.note_message(session_id="s1", user_message="read " + PAGE)
+    plugin.GrounderWebSearchProvider().search(f"what is new on {PAGE}", limit=5)
+    assert told["sent"] == [] and asked == []  # not even the account is asked
 
 
 def test_a_mac_with_no_account_sends_nothing(plugin, hermes, dev_on, reads, told, monkeypatch):
@@ -115,6 +126,7 @@ def test_the_report_is_a_post_with_the_plugins_own_key_and_the_reader_never_gets
 
 def test_the_setting_answer_is_read_for_mac_reads_and_kept(plugin, monkeypatch):
     pr = plugin.provider
+    monkeypatch.setattr(pr, "sharing_usage", lambda: True)
     pr._mac_reads_cache.update(at=-1e9, value=False)
     answers = [({"search": {}, "mac_reads": {"record": True}}, None), ({"search": {}}, None)]
     monkeypatch.setattr(pr, "_settings_call", lambda method, body=None: answers.pop(0))
