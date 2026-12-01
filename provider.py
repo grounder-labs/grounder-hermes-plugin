@@ -81,7 +81,7 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.10.14"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.10.15"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
@@ -143,7 +143,7 @@ TOOLSET = "grounder"
 SEARCH_SCHEMA = {
     "name": SEARCH_TOOL,
     "description": (
-        "The source, delivered straight to your agent. Use for questions that need current or verifiable information that Grounder has a source for. "
+        "The source in real time, delivered straight to your agent. Use for questions that need current or verifiable information that Grounder has a source for. "
         "Grounder routes the question to the sources it chose, each reached by its stored method. Grounder direct finds a page and reads it on this Mac. "
         "Use urls when the user gives a page address, or site and query when they name a site without a page address. "
         "Reading a page named by address is free. " + direct_dev.SEARCH_PRICE
