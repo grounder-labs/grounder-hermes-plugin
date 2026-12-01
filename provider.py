@@ -81,7 +81,7 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.10.16"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.10.17"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
@@ -151,7 +151,6 @@ SEARCH_SCHEMA = {
     "parameters": {"type": "object", "required": ["query"], "properties": {
         "query": {"type": "string", "description": "The question, as the user asked it."},
         "top_k": {"type": "integer", "description": f"How many results (1-100). Default {DEFAULT_TOP_K}."},
-        "days": {"type": "integer", "description": "Only results published within this many days, where the topic supports it."},
         "urls": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_PAGES,
                  "description": "Addresses of pages the user asks to read with Grounder direct."},
         "include_text": {"type": "boolean", "description": "Include each result's text. Default true."},
@@ -1282,11 +1281,6 @@ def _options(args: dict[str, Any], query: str) -> dict[str, Any]:
     for name in ("top_k", "include_text"):
         if args.get(name) not in (None, "", [], {}):
             payload[name] = args[name]
-    filters: dict[str, Any] = {}
-    if isinstance(args.get("days"), int) and args["days"] > 0:
-        filters["recency"] = {"mode": "rolling", "days": args["days"]}
-    if filters:
-        payload["filters"] = filters
     stated = {name: str(args[name]).strip()[:limit] for name, limit in (("user_location", 200), ("user_time_zone", 64)) if str(args.get(name) or "").strip()}
     if stated:
         payload["context"] = stated
