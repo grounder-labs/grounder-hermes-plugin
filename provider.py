@@ -81,7 +81,7 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.10.15"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.10.16"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
@@ -1661,7 +1661,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
         if body is None:
             return _notice(error) if isinstance(error, _Act) else _fail(error or "Grounder returned no answer")
         if body.get("no_topic"):
-            return _notice(" ".join(["No topic fits this question, so no source was asked and nothing was charged.", *_closed_words(body)]), "no_topic")
+            return _notice(" ".join(["Nothing answered this question, so there are no results and nothing was charged.", *_closed_words(body)]), "no_topic")
         topics = [topic for topic in _listed(body.get("topics")) if isinstance(topic, dict)]
         results = _results(body)
         if not reading and isinstance(payload.get("top_k"), int):
