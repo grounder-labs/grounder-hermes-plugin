@@ -96,7 +96,7 @@ Any other offer is not paid, and the search answers with a message that says why
 no answer may have been taken, so the message says to check the wallet and the plugin pays nothing more for that search. The limit is for one search; there is no total, so the wallet's balance is the only other bound.
 A search with a search key or a sign-in is never paid from the wallet: it uses your account's credit.
 
-A settled search carries `grounder_payment` with the amount in USDC on Base and the transaction hash when supplied. Grounder releases the payment when no topic fits, and the plugin reports no payment. Pages named by address are read free.
+A settled search carries `grounder_payment` with the amount in USDC on Base and the transaction hash when supplied. Grounder releases the payment when nothing answers the search, and the plugin reports no payment. Pages named by address are read free.
 
 ## It selects itself, where you have chosen nothing
 
@@ -126,7 +126,7 @@ Until you connect your account, your searches are Grounder's free searches.
 - `web_extract` reads the addresses you give it. With Grounder direct selected, your Mac reads them with Safari. Otherwise the hosted reader needs your Safari user agent and reads logged out.
 - `grounder_search` can specify a mode for one search, a date window, named pages or a site. To find a named page on a site, send the host in `site` and the question in `query`.
 
-A question that fits no topic gives a plain message with no results and no charge. A site you name that its owner keeps Grounder from is named in the message with why, and so is a closed best-fitting source. Search results identify their topic and source. Grounder adds each cited source's title and link and a line identifying the search mode and source under the answer.
+When none of the sources Grounder chose holds the answer, Grounder searches the wider web under the same rules and says so. A search nothing answers gives a plain message with no results and no charge. A site you name that its owner keeps Grounder from is named in the message with why, and so is a closed best-fitting source. Search results identify their topic and source. Grounder adds each cited source's title and link and a line identifying the search mode and source under the answer.
 
 ## Choose how Grounder searches
 
