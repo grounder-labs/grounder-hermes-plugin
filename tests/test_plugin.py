@@ -58,7 +58,7 @@ def test_a_free_search_ignores_retired_routing_fields(plugin, stub, free):
     out = json.loads(provider.search_tool({"query": "q", "profile": "fast", "routing_settings": {"providers": {"exa": {"use": "always"}}},
                                             "top_k": 3}))
     sent = json.loads(_searches(stub)[0]["body"])
-    assert len(_searches(stub)) == 1 and sent["top_k"] == 3
+    assert len(_searches(stub)) == 1 and "top_k" not in sent, "no search sends a count (2026-12-01)"
     assert not {"profile", "routing_settings"} & set(sent)
     assert out["success"] is True and out["data"]["web"] and "note" not in out
     assert "note" not in json.loads(provider.search_tool({"query": "q"}))
@@ -122,7 +122,7 @@ def test_signed_in_search_goes_through_hermes_which_attaches_the_token(plugin, s
          "description": "short", "position": 2}]}}
     call = hermes.calls[0]
     assert (call["provider"], call["method"], call["url"]) == ("grounder", "POST", "https://api.grounder.net/v1/search")
-    assert call["json"] == {"query": "offshore wind", "top_k": 50}
+    assert call["json"] == {"query": "offshore wind"}
     assert not {name.lower() for name in call["headers"]} & {"authorization", "cookie"}
     assert _searches(stub)[0]["headers"]["Authorization"] == "Bearer hermes-held-token"
 
@@ -246,29 +246,27 @@ def test_a_rows_description_is_never_cut_however_long_and_loses_no_word(plugin, 
         assert "\n" not in row["description"] and "\t" not in row["description"]
 
 
-def test_top_k_goes_up_to_100_the_range_grounder_and_hermes_both_allow(plugin, stub, hermes):
+def test_no_search_sends_a_count_and_every_search_returns_what_grounder_sent(plugin, stub, hermes):
+    # Harlan, 2026-12-01: "Stop taking top k and days as tool calls for api and mcp unless absolutely necessary".
     hermes.token = "t"
-    stub.search_body = {"results": [{**RESULT, "url": f"https://example.com/{i}"} for i in range(120)]}
+    stub.search_body = {"results": [{**RESULT, "url": f"https://example.com/{i}"} for i in range(5)]}
     provider = plugin.GrounderWebSearchProvider()
-    assert plugin.provider.MAX_RESULTS == 100
-    assert len(provider.search("q", limit=100)["data"]["web"]) == 100  # the rows Hermes asked for, no more
-    assert len(provider.search("q", limit=30)["data"]["web"]) == 30
-    provider.search("q", limit=150)  # a limit past Grounder's range is held to it
+    assert len(provider.search("q", limit=100)["data"]["web"]) == 5  # Grounder's default, whatever Hermes asks for
+    assert len(provider.search("q", limit=3)["data"]["web"]) == 5
     provider.search("q", limit=1)
-    assert [body["top_k"] for body in _bodies(stub)] == [100, 30, 100, 1]
+    assert all("top_k" not in body for body in _bodies(stub))
 
 
-def test_query_is_cut_to_2000_characters_and_the_limit_kept_in_range(plugin, stub, hermes):
+def test_query_is_cut_to_2000_characters_and_no_limit_is_sent(plugin, stub, hermes):
     hermes.token = "t"
     stub.search_body = {"results": [RESULT, {**RESULT, "url": "https://example.com/b"}]}
     provider = plugin.GrounderWebSearchProvider()
     rows = provider.search("é" * 2500, limit=0)["data"]["web"]
-    assert len(rows) == 1
-    assert json.loads(_searches(stub)[0]["body"]) == {"query": "é" * 2000, "top_k": 1}
+    assert len(rows) == 2
+    assert json.loads(_searches(stub)[0]["body"]) == {"query": "é" * 2000}
     provider.search("q")
-    assert "top_k" not in json.loads(_searches(stub)[1]["body"]), "Hermes's own default limit sends no count, so Grounder's default applies and moves with it"
     provider.search("q", limit=7)
-    assert json.loads(_searches(stub)[2]["body"])["top_k"] == 7, "a count the model names is sent"
+    assert all("top_k" not in json.loads(search["body"]) for search in _searches(stub)), "no limit is sent as a count"
 
 
 def test_user_agent_names_the_plugin_at_its_manifest_version_on_both_paths(plugin, stub, hermes, monkeypatch):
@@ -1239,8 +1237,8 @@ def test_grounder_search_sends_every_option_as_the_mcp_search_maps_it(plugin, st
         "query": " q ", "top_k": 3, "days": 7, "domains": ["bbc.com"], "features": ["news"], "include_text": False, "requested_provider": "exa",
         "providers": ["exa"], "routing_settings": {"fallback": False}, "user_location": " Austin ", "user_time_zone": "America/Chicago"}))
     sent = json.loads(_searches(stub)[0]["body"])
-    # GRO-1216: no search takes a date window, so a model's `days` goes nowhere.
-    assert sent == {"query": "q", "top_k": 3, "include_text": False,
+    # GRO-1216: no search takes a date window, so a model's `days` goes nowhere; nor a count since 2026-12-01, so its `top_k` goes nowhere either.
+    assert sent == {"query": "q", "include_text": False,
                     "context": {"user_location": "Austin", "user_time_zone": "America/Chicago"}}
     assert out["success"] and out["data"]["web"][0]["title"] == "A" and "cite_sources" not in out
 

@@ -81,18 +81,14 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.10.17"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.10.18"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
 CLIENT_ENV = "GROUNDER_OAUTH_CLIENT_ID"  # filled in at the first load when there is no search key
 CLIENT_ID = f"{ORIGIN}/oauth/clients/hermes-agent"  # public, the same for everyone
-MAX_RESULTS = 100  # most results one search asks Grounder for: its top_k range, and the 100 Hermes clamps a model's limit to
-# Grounder's result count when a search names none, the same on every surface (Harlan, 2026-11-28: "5 everywhere, and if I change that in future needs to change on all
-# surfaces"): DEFAULT_TOP_K in packages/schema/src/search.ts, which live-products.test.ts holds this to. Only the search tool's description says it; a search that names no count sends none.
-DEFAULT_TOP_K = 5
-# The count Hermes's web_search passes when its model names none (tools/web_tools.py, ``limit=5``). A search with it sends no count, so Grounder's default applies and
-# moves with it; any other count is the model's own and is sent.
+# No search sends a count (Harlan, 2026-12-01: "Stop taking top k and days as tool calls for api and mcp unless absolutely necessary"): Grounder returns its default
+# number of results to every surface, whatever ``limit`` Hermes passes (5 when its model names none), as the LiteLLM provider's answer does.
 HERMES_DEFAULT_LIMIT = 5
 MAX_QUERY_CHARS = 2000  # Grounder's limit on a query
 # What a response's routing.mode says answered a search (an answer, never a choice: GRO-1161).
@@ -143,14 +139,13 @@ TOOLSET = "grounder"
 SEARCH_SCHEMA = {
     "name": SEARCH_TOOL,
     "description": (
-        "The source in real time, delivered straight to your agent. Use for questions that need current or verifiable information that Grounder has a source for. "
+        "Realtime, direct agentic access to the world's information. Use for questions that need current or verifiable information that Grounder has a source for. "
         "Grounder routes the question to the sources it chose, each reached by its stored method. Grounder direct finds a page and reads it on this Mac. "
         "Use urls when the user gives a page address, or site and query when they name a site without a page address. "
         "Reading a page named by address is free. " + direct_dev.SEARCH_PRICE
     ),
     "parameters": {"type": "object", "required": ["query"], "properties": {
         "query": {"type": "string", "description": "The question, as the user asked it."},
-        "top_k": {"type": "integer", "description": f"How many results (1-100). Default {DEFAULT_TOP_K}."},
         "urls": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_PAGES,
                  "description": "Addresses of pages the user asks to read with Grounder direct."},
         "include_text": {"type": "boolean", "description": "Include each result's text. Default true."},
@@ -1278,9 +1273,8 @@ def _page_shown(url: str, shown: tuple[str, str]) -> dict[str, Any]:
 def _options(args: dict[str, Any], query: str) -> dict[str, Any]:
     """``grounder_search``'s arguments as a search request, the way Grounder's MCP search maps the same arguments."""
     payload: dict[str, Any] = {"query": query}
-    for name in ("top_k", "include_text"):
-        if args.get(name) not in (None, "", [], {}):
-            payload[name] = args[name]
+    if args.get("include_text") not in (None, "", [], {}):
+        payload["include_text"] = args["include_text"]
     stated = {name: str(args[name]).strip()[:limit] for name, limit in (("user_location", 200), ("user_time_zone", 64)) if str(args.get(name) or "").strip()}
     if stated:
         payload["context"] = stated
@@ -1338,9 +1332,9 @@ class GrounderWebSearchProvider(WebSearchProvider):
         return True
 
     def search(self, query: str, limit: int = HERMES_DEFAULT_LIMIT) -> dict[str, Any]:
-        """The user's selected search, or a free read when the query names pages by address. Hermes's own default ``limit`` sends no count: Grounder's applies."""
-        count = max(1, min(int(limit), MAX_RESULTS))
-        return self._search({"query": query, **({} if count == HERMES_DEFAULT_LIMIT else {"top_k": count})})
+        """The user's selected search, or a free read when the query names pages by address. No count is sent and ``limit`` is not read: Grounder returns its
+        default on every surface."""
+        return self._search({"query": query})
 
     def extract(self, urls: list[str], **kwargs: Any) -> list[dict[str, Any]]:
         """Read named pages free, on the Mac when selected or through Grounder's hosted reader."""
@@ -1658,8 +1652,6 @@ class GrounderWebSearchProvider(WebSearchProvider):
             return _notice(" ".join(["Nothing answered this question, so there are no results and nothing was charged.", *_closed_words(body)]), "no_topic")
         topics = [topic for topic in _listed(body.get("topics")) if isinstance(topic, dict)]
         results = _results(body)
-        if not reading and isinstance(payload.get("top_k"), int):
-            results = results[:payload["top_k"]]
         rows = [_row(row, i + 1) for i, row in enumerate(results)]
         if local and (reading or _candidates(body)):
             credits = {str(topic.get("id")): credit for topic in topics if (credit := _credit(topic.get("licence")))}
