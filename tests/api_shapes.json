@@ -544,6 +544,208 @@
     "line": "Searched with Grounder provider · 0 sources · 20.1 s"
    }
   ],
+  "source_lists": [
+   {
+    "name": "direct and two providers, every kind of miss",
+    "answer": {
+     "results": [
+      {
+       "title": "One",
+       "url": "https://a.example/one",
+       "published_date": "2026-11-30",
+       "provenance": {
+        "provider": "grounder-direct"
+       }
+      },
+      {
+       "title": "Two",
+       "url": "https://b.example/two",
+       "published_date": null,
+       "provenance": {
+        "provider": "exa"
+       }
+      },
+      {
+       "title": "",
+       "url": "https://www.c.example/three",
+       "published_date": null,
+       "provenance": {
+        "provider": "you"
+       }
+      }
+     ],
+     "topics": [
+      {
+       "id": "a",
+       "source": "a.example",
+       "server": "exa",
+       "reached": "direct",
+       "status": "ok"
+      },
+      {
+       "id": "b",
+       "source": "b.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "ok"
+      },
+      {
+       "id": "d",
+       "source": "d.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "empty"
+      },
+      {
+       "id": "e",
+       "source": "e.example",
+       "server": "you",
+       "reached": "provider",
+       "status": "failed",
+       "error_code": "timeout"
+      },
+      {
+       "id": "f",
+       "source": "f.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "failed",
+       "error_code": "spend_cap"
+      },
+      {
+       "id": "g",
+       "source": "g.example",
+       "server": "exa",
+       "reached": "direct",
+       "status": "empty"
+      },
+      {
+       "id": "h",
+       "source": "h.example",
+       "server": "exa",
+       "reached": "none",
+       "status": "ok"
+      },
+      {
+       "id": "w",
+       "server": "exa",
+       "reached": "provider",
+       "status": "empty"
+      }
+     ],
+     "direct": {
+      "pages": [
+       {
+        "url": "https://a.example/one",
+        "status": "read",
+        "reason": null,
+        "check": null,
+        "topic": "a"
+       },
+       {
+        "url": "https://www.a.example/js",
+        "status": "not_read",
+        "reason": "needs_javascript",
+        "check": null,
+        "topic": "a"
+       },
+       {
+        "url": "https://g.example/x",
+        "status": "not_read",
+        "reason": "licence",
+        "check": "robots-rules",
+        "topic": "g"
+       },
+       {
+        "url": "https://g.example/y",
+        "status": "not_read",
+        "reason": "licence",
+        "check": "robots-rules",
+        "topic": "g"
+       },
+       {
+        "url": "https://n.example/z",
+        "status": "not_read",
+        "reason": "something_new",
+        "check": null
+       }
+      ]
+     },
+     "closed": [
+      {
+       "site": "nytimes.com",
+       "reason": "Its owner allows none of the ways Grounder reaches a site."
+      }
+     ]
+    },
+    "from": [
+     "Grounder direct",
+     "Exa",
+     "You.com"
+    ],
+    "tried": [
+     "a.example, Grounder direct: not read, needs JavaScript",
+     "g.example, Grounder direct: not read, its robots rules refuse it",
+     "n.example, Grounder direct: not read, no reason given",
+     "d.example, Exa: found nothing",
+     "e.example, You.com: timed out",
+     "f.example, Exa: failed (spend cap)",
+     "h.example, Grounder direct: not tried, no way in",
+     "Exa: found nothing",
+     "nytimes.com: closed to Grounder, its owner allows none of the ways Grounder reaches a site"
+    ],
+    "lists": "Sources, Grounder direct:\n- [One](https://a.example/one) (a.example, Nov 30, 2026)\n\nSources, provider:\n- [Two](https://b.example/two) (b.example) · via Exa\n- [c.example](https://www.c.example/three) · via You.com\n\nTried, not used:\n- a.example, Grounder direct: not read, needs JavaScript\n- g.example, Grounder direct: not read, its robots rules refuse it\n- n.example, Grounder direct: not read, no reason given\n- d.example, Exa: found nothing\n- e.example, You.com: timed out\n- f.example, Exa: failed (spend cap)\n- h.example, Grounder direct: not tried, no way in\n- Exa: found nothing\n- nytimes.com: closed to Grounder, its owner allows none of the ways Grounder reaches a site"
+   },
+   {
+    "name": "provider only, nothing missed",
+    "answer": {
+     "results": [
+      {
+       "title": "Two",
+       "url": "https://b.example/two",
+       "published_date": "2026-01-02",
+       "provenance": {
+        "provider": "exa"
+       }
+      }
+     ],
+     "topics": [
+      {
+       "id": "b",
+       "source": "b.example",
+       "server": "exa",
+       "reached": "provider",
+       "status": "ok"
+      }
+     ]
+    },
+    "from": [
+     "Exa"
+    ],
+    "tried": [],
+    "lists": "Sources, provider:\n- [Two](https://b.example/two) (b.example, Jan 2, 2026) · via Exa"
+   },
+   {
+    "name": "nothing used, only misses",
+    "answer": {
+     "results": [],
+     "topics": [
+      {
+       "id": "d",
+       "source": "d.example",
+       "server": "tavily",
+       "reached": "provider",
+       "status": "failed"
+      }
+     ]
+    },
+    "from": [],
+    "tried": [
+     "d.example, Tavily: failed"
+    ],
+    "lists": "Tried, not used:\n- d.example, Tavily: failed"
+   }
+  ],
   "citations": [
    {
     "result": {

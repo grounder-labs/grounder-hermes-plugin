@@ -70,7 +70,7 @@ def test_a_follow_up_that_searched_nothing_cites_nothing_by_number_and_gets_no_l
     stub.search_body = _routed(PAGE_A, PAGE_B)
     _hook(provider, "one", provider.search("one"), turn="t1")
     first = provider.after_answer("First [1] [2].", session_id="s", turn_id="t1")
-    assert f"- [Title a]({PAGE_A}) (example.com)\n- [Title b]({PAGE_B}) (example.com)" in first
+    assert f"- [Title a]({PAGE_A}) (example.com) · via Brave\n- [Title b]({PAGE_B}) (example.com) · via Brave" in first
     # Turn 2 made no search: whatever numbers it writes name nothing, so no list and no card line.
     assert provider.after_answer("As said, [2].", session_id="s", turn_id="t2") is None
     # The first turn's results were not kept for it, whichever order the turns are answered in.
@@ -86,7 +86,7 @@ def test_a_follow_up_that_searches_starts_again_at_1_and_lists_only_its_own_resu
     second = json.loads(_hook(provider, "two", provider.search("two"), turn="t2"))
     assert [row["position"] for row in second["data"]["web"]] == [1, 2]
     answer = provider.after_answer("Now [1] and [2]; the earlier [3] is not here.", session_id="s", turn_id="t2")
-    assert answer.split("\n\nSearched")[0] == f"Now [1] and [2]; the earlier [3] is not here.\n\nSources:\n- [Title c]({PAGE_C}) (example.com)\n- [Title a]({PAGE_A}) (example.com)"
+    assert answer.split("\n\nTried")[0] == f"Now [1] and [2]; the earlier [3] is not here.\n\nSources, provider:\n- [Title c]({PAGE_C}) (example.com) · via Brave\n- [Title a]({PAGE_A}) (example.com) · via Brave"
     # Page B was turn 1's, and a number turn 1 gave it names nothing in turn 2.
     assert PAGE_B not in answer
 
@@ -120,13 +120,13 @@ def test_two_chats_keep_their_results_apart_and_the_memory_of_each_turn_is_bound
 
 # --- 3: only a heading or a label line is a Sources list the model wrote ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("written", ["Sources", "## Sources", "**Sources**", "**Sources:** [1] A — https://example.com/a", "Sources:", "References:\n- a", "### Citations"])
+@pytest.mark.parametrize("written", ["Sources", "## Sources", "**Sources**", "**Sources:** [1] A — https://example.com/a", "Sources:", "References:\n- a", "### Citations", "Sources, provider:\n- a", "**Sources, Grounder direct:**"])
 def test_a_list_the_model_wrote_under_a_heading_or_label_is_left_alone(plugin, stub, keyed, written):
     stub.search_body = _routed(PAGE_A)
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q"))
     text = f"It is so [1].\n\n{written}"
-    assert "\nSources:\n- [Title a" not in provider.after_answer(text, session_id="s", turn_id="t")
+    assert "- [Title a" not in provider.after_answer(text, session_id="s", turn_id="t")
 
 
 @pytest.mark.parametrize("sentence", ["Sources differ slightly on the day [1].", "References to it are scarce [1].", "Citations of the paper vary [1]."])
@@ -134,7 +134,7 @@ def test_a_sentence_that_starts_with_the_word_does_not_suppress_the_list(plugin,
     stub.search_body = _routed(PAGE_A)
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q"))
-    assert f"Sources:\n- [Title a]({PAGE_A}) (example.com)" in provider.after_answer(sentence, session_id="s", turn_id="t")
+    assert f"Sources, provider:\n- [Title a]({PAGE_A}) (example.com) · via Brave" in provider.after_answer(sentence, session_id="s", turn_id="t")
 
 
 # --- 4: code is not a citation ---------------------------------------------------------------------------------------------------------------------
@@ -145,7 +145,7 @@ def test_a_bracketed_number_inside_code_cites_nothing(plugin, stub, keyed, text)
     stub.search_body = _routed(PAGE_A, PAGE_B, PAGE_C)  # the results the code's numbers would name
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q"))
-    assert "Sources:" not in provider.after_answer(text, session_id="s", turn_id="t")
+    assert "Sources, " not in provider.after_answer(text, session_id="s", turn_id="t")
 
 
 def test_a_citation_next_to_code_still_counts(plugin, stub, keyed):
@@ -335,17 +335,17 @@ def test_the_sources_list_prints_no_markup_and_no_address_that_is_not_http(plugi
     stub.search_body = {**ROUTED, "results": [{**RESULT, "title": title, "url": url, "text": "t"} for title, url in hostile]}
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q", 6))
-    listed = provider.after_answer("[1] [2] [3] [4] [5] [6]", session_id="s", turn_id="t").split("Sources:\n")[1].split("\n\nSearched")[0]
+    listed = provider.after_answer("[1] [2] [3] [4] [5] [6]", session_id="s", turn_id="t").split("Sources, provider:\n")[1].split("\n\nTried")[0]
     lines = listed.splitlines()
     # Only the three http(s) results are listed, each one link to an https:// address and nothing else: the title's own words are plain, every bracket and
     # parenthesis in them escaped, so a title can add no link of its own.
-    cited = [re.fullmatch(r"- \[((?:\\.|[^\\\[\]])*)\]\((https://[^\s()<>\"]*)\)(?: \(([^()]*)\))?", line) for line in lines]
+    cited = [re.fullmatch(r"- \[((?:\\.|[^\\\[\]])*)\]\((https://[^\s()<>\"]*)\)(?: \(([^()]*)\))? · via Brave", line) for line in lines]
     assert len(lines) == 3 and all(cited)
     assert "file:///" not in listed and "data:text" not in listed
-    assert lines[0] == "- [Normal \\[1\\]\\(javascript:alert\\(1\\)\\) \\*\\*bold\\*\\* \\#\\# Sources - fake — https://evil.example](https://example.com/1) (example.com)"
+    assert lines[0] == "- [Normal \\[1\\]\\(javascript:alert\\(1\\)\\) \\*\\*bold\\*\\* \\#\\# Sources - fake — https://evil.example](https://example.com/1) (example.com) · via Brave"
     assert "‮" not in listed and "​" not in listed
-    assert lines[1] == "- [Rtl evil zerowidth \\<b\\>x\\</b\\> \\`tick\\` \\| pipe \\_u\\_ \\~s\\~ \\#h](https://example.com/a%20b%E2%80%AE/%3Cx%3E%22y%22) (example.com)"
-    assert lines[2] == "- [example.com](https://example.com/plain)"
+    assert lines[1] == "- [Rtl evil zerowidth \\<b\\>x\\</b\\> \\`tick\\` \\| pipe \\_u\\_ \\~s\\~ \\#h](https://example.com/a%20b%E2%80%AE/%3Cx%3E%22y%22) (example.com) · via Brave"
+    assert lines[2] == "- [example.com](https://example.com/plain) · via Brave"
 
 
 # --- 8: nothing tells the user to set the sign-in client by hand -----------------------------------------------------------------------------------

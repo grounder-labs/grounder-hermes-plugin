@@ -13,7 +13,7 @@ import pytest
 from conftest import PLUGIN_DIR, manifest, yaml
 
 RESULT = {"url": "https://example.com/a", "title": "A", "text": "first  passage\n text",
-          "rank": 1, "provenance": {"found_by": ["brave"]}}
+          "rank": 1, "provenance": {"provider": "brave", "found_by": ["brave"]}}
 SIGN_IN = "hermes auth add grounder:grounder"
 
 
@@ -117,9 +117,9 @@ def test_signed_in_search_goes_through_hermes_which_attaches_the_token(plugin, s
     result = plugin.GrounderWebSearchProvider().search("offshore wind", limit=50)
     assert result == {"success": True, "data": {"web": [
         {"title": "A", "url": "https://example.com/a",
-         "description": "first passage text", "position": 1},
+         "from": "Brave", "description": "first passage text", "position": 1},
         {"title": "B", "url": "https://example.com/b",
-         "description": "short", "position": 2}]}}
+         "from": "Brave", "description": "short", "position": 2}]}}
     call = hermes.calls[0]
     assert (call["provider"], call["method"], call["url"]) == ("grounder", "POST", "https://api.grounder.net/v1/search")
     assert call["json"] == {"query": "offshore wind"}
@@ -428,7 +428,7 @@ PAGE_A, PAGE_B, PAGE_C = "https://example.com/a", "https://example.com/b", "http
 
 
 def _page(url, text="page text", title="T"):
-    return {"url": url, "title": title, "text": text, "rank": 1, "provenance": {"found_by": ["reader"]}}
+    return {"url": url, "title": title, "text": text, "rank": 1, "provenance": {"provider": "grounder-direct", "found_by": ["reader"]}}
 
 
 def test_extract_is_one_search_for_the_pages_with_no_question_when_no_search_found_them(plugin, stub, hermes):
@@ -758,8 +758,8 @@ def test_a_row_says_where_its_result_came_from_as_the_card_does(plugin, stub, ke
         "provider": "newsapi", "features": ["news"], "licensed": True, "licensed_basis": "robots-allowed",
         "publisher": {"name": "AP", "domain": "apnews.com"}}}, RESULT]}
     rows = plugin.GrounderWebSearchProvider().search("q")["data"]["web"]
-    # The provenance stays in Grounder's records and response; the model reads the date alone (GRO-698).
-    assert rows[0] == {"title": "A", "url": RESULT["url"], "description": rows[0]["description"], "position": 1, "date": "2026-11-05"}
+    # The provenance stays in Grounder's records and response; the model reads the date and where the result came from, which its Sources lists go by (GRO-698, GRO-1258).
+    assert rows[0] == {"title": "A", "url": RESULT["url"], "from": "NewsAPI.ai", "description": rows[0]["description"], "position": 1, "date": "2026-11-05"}
     assert "date" not in rows[1] and "source" not in rows[0] and "source" not in rows[1]
 
 
@@ -795,13 +795,13 @@ def test_an_answer_that_searched_ends_with_the_card_line_once(plugin, stub, keye
     assert provider.after_tool("web_search", {"query": "q"}, "{}", session_id="s", turn_id="t0") is None
     assert provider.after_answer("The answer.\n", session_id="s", turn_id="t0") is None
     provider.after_tool("web_search", {"query": "q"}, shown, session_id="s", turn_id="t")
-    assert provider.after_answer("The answer.\n", session_id="s", turn_id="t") == "The answer.\n\nSearched with Grounder provider · via developer.mozilla.org, espn.com +1 · 1 source · 1.4 s"
+    assert provider.after_answer("The answer.\n", session_id="s", turn_id="t") == "The answer.\n\nTried, not used:\n- arxiv.org: failed\n\nSearched with Grounder provider · via developer.mozilla.org, espn.com +1 · 1 source · 1.4 s"
     assert provider.after_answer("Again.", session_id="s", turn_id="t") is None
     # The answer comes back byte for byte with the tail after it, whatever it ends in: Hermes's CLI prints only what follows the text it streamed (GRO-727).
     for ending in ("", " ", "\n", "\n\n", "\n\n\n"):
         provider.after_tool("web_search", {"query": "q"}, shown, session_id="s", turn_id="t9")
         out = provider.after_answer("The answer." + ending, session_id="s", turn_id="t9")
-        assert out.startswith("The answer." + ending) and out[len("The answer." + ending):].lstrip("\n").startswith("Searched with Grounder")
+        assert out.startswith("The answer." + ending) and out[len("The answer." + ending):].lstrip("\n").startswith("Tried, not used:")
         assert out.count("\n\n\n") == (1 if ending == "\n\n\n" else 0)
 
 
@@ -989,8 +989,9 @@ def test_the_plugin_writes_the_sources_list_of_what_the_answer_cites_then_the_ca
     stub.search_body = _routed(PAGE_A, PAGE_B, PAGE_C)
     provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t")
     answer = provider.after_answer("Wind is cheap [3], and cheaper still [1, 3].\n", session_id="s", turn_id="t")
-    assert answer == ("Wind is cheap [3], and cheaper still [1, 3].\n\nSources:\n"
-                      f"- [Title a]({PAGE_A}) (example.com)\n- [Title c]({PAGE_C}) (example.com)\n\n"
+    assert answer == ("Wind is cheap [3], and cheaper still [1, 3].\n\nSources, provider:\n"
+                      f"- [Title a]({PAGE_A}) (example.com) · via Brave\n- [Title c]({PAGE_C}) (example.com) · via Brave\n\n"
+                      "Tried, not used:\n- arxiv.org: failed\n\n"
                       "Searched with Grounder provider · via developer.mozilla.org, espn.com +1 · 3 sources · 1.4 s")
     # A range counts each number in it, and a number no result has is left alone.
     provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t2")
@@ -1004,13 +1005,13 @@ def test_no_list_is_added_to_an_answer_that_wrote_its_own_or_cites_none(plugin, 
     for turn, text in (("t1", "It is so [1].\n\n**Sources**\n1. A — https://example.com/a"), ("t2", "It is so [1].\n## References\n- a"),
                        ("t3", "It is so, as Example says.")):
         provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id=turn)
-        assert provider.after_answer(text, session_id="s", turn_id=turn) == f"{text}\n\n{card}"
+        assert provider.after_answer(text, session_id="s", turn_id=turn) == f"{text}\n\nTried, not used:\n- arxiv.org: failed\n\n{card}"
     # A turn that only read a page gets its list and, instead of a card line, the line saying Grounder extracted it.
     stub.search_body = {"results": [_page(PAGE_A)]}
     provider.extract([PAGE_A])
     page = json.dumps({"results": [{"url": PAGE_A, "title": "T", "content": "x", "error": None}]})
     provider.after_tool("web_extract", {}, page, session_id="s", turn_id="t4")
-    assert provider.after_answer("Read [1].", session_id="s", turn_id="t4") == f"Read [1].\n\nSources:\n- [T]({PAGE_A}) (example.com)\n\nGrounder extracted example.com"
+    assert provider.after_answer("Read [1].", session_id="s", turn_id="t4") == f"Read [1].\n\nSources, Grounder direct:\n- [T]({PAGE_A}) (example.com)\n\nGrounder extracted example.com"
 
 
 def test_a_host_that_names_no_turn_keeps_the_searchs_positions_and_the_model_writes_the_list(plugin, stub, keyed):
@@ -1032,10 +1033,10 @@ def test_a_search_that_names_a_page_reads_it_for_the_rest_of_the_query(plugin, s
                                                            "format": "summary", "user_agent": "Test Safari/17.0"}
     # The page's text as Grounder read it, its lines kept, in web_search's shape; served, so it is numbered and noted.
     assert result == {"success": True, "data": {"web": [{"title": "Jamie Oliver", "url": PAGE_A, "description": "Books\n* 2020: 7 Ways\n* 2021: Together",
-                                                           "position": 1}]}}
+                                                           "position": 1, "from": "Grounder direct"}]}}
     noted = json.loads(provider.after_tool("web_search", {"query": f"{PAGE_A}, books section list"}, json.dumps(result), session_id="s", turn_id="t"))
     assert noted["data"]["web"][0]["position"] == 1 and noted["cite_sources"] == plugin.provider.CITE_REQUEST
-    assert provider.after_answer("Two [1].", session_id="s", turn_id="t").startswith(f"Two [1].\n\nSources:\n- [Jamie Oliver]({PAGE_A}) (example.com)")
+    assert provider.after_answer("Two [1].", session_id="s", turn_id="t").startswith(f"Two [1].\n\nSources, Grounder direct:\n- [Jamie Oliver]({PAGE_A}) (example.com)")
 
 
 def test_a_search_of_addresses_alone_reads_them_against_the_search_that_found_them(plugin, stub, keyed):

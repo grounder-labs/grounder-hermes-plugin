@@ -53,3 +53,15 @@ def test_a_citation_is_the_servers(plugin, case):
     result = case["result"]
     source = {"title": result["title"], "url": result["url"], "date": result["published_date"] or ""}
     assert plugin.provider._citation(source, result["url"]) == case["citation"]
+
+
+# Where each source came from and what was tried and not used (GRO-1258): the plugin builds the server's lists from the same answer.
+@pytest.mark.parametrize("case", DISPLAY["source_lists"], ids=lambda case: case["name"])
+def test_the_source_lists_are_the_servers(plugin, case):
+    provider = plugin.provider
+    results = case["answer"]["results"]
+    assert [provider._from(result) for result in results] == case["from"]
+    assert provider._tried(case["answer"]) == case["tried"]
+    used = [(provider._citation({"title": result["title"], "url": result["url"], "date": result["published_date"] or ""}, result["url"]), origin)
+            for result, origin in zip(results, case["from"])]
+    assert provider._source_lists(used, case["tried"]) == case["lists"]

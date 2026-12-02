@@ -81,7 +81,7 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.11.0"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.11.1"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
@@ -121,15 +121,17 @@ SERVED_KEY = "served_by"
 # For a host that names no turn the plugin cannot tell which answer a result serves, so the model writes the list itself. The first sentence is word for
 # word what Grounder's MCP server ends every search's notes with (CITE_REMINDER in routes/mcp.ts).
 CITE_REQUEST_LISTED = ('Cite every result your answer uses by its "Cite as" line (its title linked, then its site and its date), in this answer and in every later one in this chat, not only the first. '
-                       "End the answer with a Sources list: one line per result used, in that form: its title as a link to its page, then its site and its date "
-                       "when it has one. Never a bare link or a bare title.")
+                       "End the answer with its Sources lists: one line per result used, in that form: its title as a link to its page, then its site and its date "
+                       "when it has one. Never a bare link or a bare title. "
+                       'Put each result whose From is Grounder direct under the heading "Sources, Grounder direct:" and every other one under the heading '
+                       '"Sources, provider:", its line ending with " · via " and its From. Leave out a heading with no results under it.')
 # A page read that failed, for a page a search returned: the model gets what that search showed of it (GRO-694). In test-b a bare error sent the model
 # to fetch the page itself, and Hermes wrote itself a skill to do so whenever Grounder erred (GRO-688).
 SHOWN_NOTE = "Grounder could not read this page in full. This is what its search showed of it."
 ADDRESS = re.compile(r"https?://[^\s<>\"'`]+", re.I)
 # A heading or label that starts a Sources list the model wrote itself, so the plugin adds none: the word alone on its line (`Sources`, `## Sources`,
 # `**Sources**`), or as a label with a colon (`Sources:`, `**Sources:** [1] ...`). A sentence that begins with the word ("Sources differ slightly ...") is not one.
-LISTED = re.compile(r"^[ \t>]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?(?:sources|references|citations)(?:\*\*|__)?[ \t]*(?::|$)", re.I | re.M)
+LISTED = re.compile(r"^[ \t>]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?(?:sources|references|citations)(?:,[ \t]*(?:grounder direct|provider))?(?:\*\*|__)?[ \t]*(?::|$)", re.I | re.M)
 # A citation: [3], [3, 5] or [3-5].
 CITED = re.compile(r"\[(\d{1,3}(?:\s*[,–-]\s*\d{1,3})*)\]")
 # Code, which is never a citation: a fenced block (to its closing fence, or the end of the text) and an inline span (`items[2]`).
@@ -251,7 +253,7 @@ def _row(result: dict[str, Any], position: int) -> dict[str, Any]:
     credit = _credit(provenance.get("licence"))
     return {"title": str(result.get("title") or ""), "url": str(result.get("url") or ""),
             **{key: provenance[key] for key in ("topic", "source") if provenance.get(key)},
-            **({"licence": credit} if credit else {}),
+            **({"licence": credit} if credit else {}), **({"from": origin} if (origin := _from(result)) else {}),
             "description": _description(result), "position": position, **({"date": date} if date else {}), **({"fetched": fetched} if fetched else {})}
 
 
@@ -289,7 +291,7 @@ def _summary(body: dict[str, Any], sources: int, sent: dict[str, Any] | None = N
     usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
     latency = usage.get("latency_ms")
     ms = latency if isinstance(latency, int) and not isinstance(latency, bool) else 0
-    return {"mode": way, "via": via, "sources": sources, "ms": ms, "steps": _steps_of(usage),
+    return {"mode": way, "via": via, "sources": sources, "ms": ms, "steps": _steps_of(usage), "tried": _tried(body),
             "from": _clock() - ms / 1000, "fresh": True}
 
 
@@ -395,20 +397,95 @@ def _citation(source: dict[str, Any], link: str) -> str:
     return f"[{f'{title[:1].upper()}{title[1:]}' if title else host or target}]({target}){f' ({about})' if about else ''}"
 
 
-def _sources_list(text: str, sources: dict[str, dict[str, Any]]) -> str:
-    """The Sources list under an answer: each result it cites by number, with its title and link. None when it wrote its own or cites none.
+def _sources_list(text: str, sources: dict[str, dict[str, Any]], tried: list[str] | None = None) -> str:
+    """The lists under an answer (GRO-1258): each result it cites by number, under Grounder direct or provider by where it came from, then what this turn's
+    searches tried and did not use. No source list when it wrote its own or cites none; the tried list either way.
 
     A title and an address are a page's own words, so the list prints them defanged (``_plain``, ``_link``): a result is never listed under a ``javascript:``,
     ``file:`` or ``data:`` address, and a title cannot carry markup into the answer the user reads.
     """
-    if not sources or LISTED.search(text):
+    used: list[tuple[str, str]] = []
+    if sources and not LISTED.search(text):
+        cited = _cited(text)
+        # One plain bullet each, in the order of their numbers (Harlan, 2026-11-11, GRO-731: "a bullet point for each unnumbered"), never a bare title or link (Harlan, 2026-11-24,
+        # GRO-985: "site this in a profiessional way, not the hyperlink") and short (2026-11-26, GRO-1085): [Title](its link) (its site, its date).
+        used = [(_citation(source, link), str(source.get("from") or "")) for source in sorted(sources.values(), key=lambda source: source["n"])
+                if source["n"] in cited and (link := _link(source["url"]))]
+    return _source_lists(used, tried or [])
+
+
+DIRECT_NAME = "Grounder direct"
+# Under an answer, by where each source came from, then what was tried and not used (Harlan, 2026-12-01, GRO-1258): the server's words (LIST_HEADINGS, PAGE_WHY,
+# CHECK_WORDS, fromOf, triedNotUsed and sourceLists in workers/router/src/lib/searched-with.ts), which api_shapes.json `display.source_lists` holds the plugin to.
+LIST_HEADINGS = {"direct": "Sources, Grounder direct:", "provider": "Sources, provider:", "tried": "Tried, not used:"}
+PAGE_WHY = {"licence": "its owner refuses it", "site_check": "its site could not be checked", "not_found": "page not found", "site_error": "its site answered with an error",
+            "timed_out": "timed out", "too_large": "too large to read", "not_text": "not a text page", "needs_javascript": "needs JavaScript", "unreadable": "could not be read",
+            "address_refused": "its address is not allowed", "too_many_redirects": "too many redirects", "busy": "the reader was busy"}
+CHECK_WORDS = {"robots-rules": "its robots rules refuse it", "content-signal": "its content signals refuse it", "content-usage": "its content usage rules refuse it",
+               "robots-refused": "its robots.txt refused the reader", "rsl-license": "its RSL licence refuses it", "tdmrep": "its TDMRep refuses it", "page-optout": "the page opts out"}
+
+
+def _from(result: dict[str, Any]) -> str:
+    """Where a result came from: Grounder direct for a page Grounder read itself, else the name of the server that returned it."""
+    provenance = result.get("provenance") if isinstance(result.get("provenance"), dict) else {}
+    provider = str(provenance.get("provider") or "")
+    return DIRECT_NAME if provider == "grounder-direct" else _provider_name(provider)
+
+
+def _host(url: str) -> str:
+    host = urlsplit(url).hostname if re.match(r"[a-z][a-z0-9+.-]*://", url, re.I) else None
+    return host.removeprefix("www.") if host else url
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split()).removesuffix(".")
+
+
+def _topic_why(topic: dict[str, Any]) -> str:
+    """Why a topic gave nothing, or "" for one that answered."""
+    if topic.get("reached") == "none":
+        return "not tried, no way in"
+    if topic.get("status") == "empty":
+        return "found nothing"
+    if topic.get("status") not in ("failed", "error"):
         return ""
-    cited = _cited(text)
-    used = sorted((source for source in sources.values() if source["n"] in cited), key=lambda source: source["n"])
-    # One plain bullet each, in the order of their numbers (Harlan, 2026-11-11, GRO-731: "a bullet point for each unnumbered"), never a bare title or link (Harlan, 2026-11-24,
-    # GRO-985: "site this in a profiessional way, not the hyperlink") and short (2026-11-26, GRO-1085): [Title](its link) (its site, its date).
-    lines = [f"- {_citation(source, link)}" for source in used if (link := _link(source["url"]))]
-    return "Sources:\n" + "\n".join(lines) if lines else ""
+    code = str(topic.get("error_code") or "")
+    return "timed out" if code == "timeout" else f"failed ({code.replace('_', ' ')})" if code else "failed"
+
+
+def _tried(body: dict[str, Any]) -> list[str]:
+    """What one search tried and did not use, once each: each page Grounder direct picked and did not read, each topic that gave nothing (one whose pages are
+    listed is not listed again), and each site closed to Grounder."""
+    direct = body.get("direct") if isinstance(body.get("direct"), dict) else {}
+    pages = [page for page in _listed(direct.get("pages")) if isinstance(page, dict) and page.get("status") == "not_read" and page.get("url")]
+    paged = {page.get("topic") for page in pages if page.get("topic")}
+    lines = []
+    for page in pages:
+        reason, check = page.get("reason") or "", page.get("check")
+        why = CHECK_WORDS[check] if reason == "licence" and check in CHECK_WORDS else PAGE_WHY.get(reason, "no reason given")
+        lines.append(f"{_host(str(page['url']))}, {DIRECT_NAME}: not read, {why}")
+    for topic in _listed(body.get("topics")):
+        if not isinstance(topic, dict) or (topic.get("id") and topic["id"] in paged):
+            continue
+        why = _topic_why(topic)
+        if why:
+            way = DIRECT_NAME if topic.get("reached") in ("direct", "none") else _provider_name(str(topic.get("server") or ""))
+            lines.append(f"{', '.join(part for part in (str(topic.get('source') or ''), way) if part) or 'A source'}: {why}")
+    for closed in _listed(body.get("closed")):
+        if isinstance(closed, dict) and closed.get("site"):
+            reason = closed.get("reason")
+            why = re.sub(r"^([A-Z])(?=[a-z])", lambda first: first.group(1).lower(), _flat(reason)) if isinstance(reason, str) and reason.strip() else ""
+            lines.append(f"{_flat(str(closed['site']))}: closed to Grounder" + (f", {why}" if why else ""))
+    return list(dict.fromkeys(lines))
+
+
+def _source_lists(used: list[tuple[str, str]], tried: list[str]) -> str:
+    """The lists under an answer: each source used, as (citation, where it came from), under Grounder direct or provider (a provider's line ending with its
+    server), then what was tried and not used. A list with nothing in it is left out."""
+    direct = [f"- {citation}" for citation, origin in used if origin == DIRECT_NAME]
+    provider = [f"- {citation}" + (f" · via {origin}" if origin else "") for citation, origin in used if origin != DIRECT_NAME]
+    blocks = [(LIST_HEADINGS["direct"], direct), (LIST_HEADINGS["provider"], provider), (LIST_HEADINGS["tried"], [f"- {line}" for line in tried])]
+    return "\n\n".join("\n".join([heading, *lines]) for heading, lines in blocks if lines)
 
 
 def _fail(error: str) -> dict[str, Any]:
@@ -1489,7 +1566,8 @@ class GrounderWebSearchProvider(WebSearchProvider):
         for page in pages:
             if page in found or page in shown:
                 entry = _page_row(page, found[page]) if page in found else _page_shown(page, shown[page])
-                rows.append({"title": entry["title"], "url": page, "description": entry["content"], "position": len(rows) + 1})
+                rows.append({"title": entry["title"], "url": page, "description": entry["content"], "position": len(rows) + 1,
+                             **({"from": origin} if page in found and (origin := _from(found[page])) else {})})
         self._remember(query[:MAX_QUERY_CHARS], rows, _summary(body, len(rows), {"urls": pages}), found_by=False)
         return {"success": True, "data": {"web": rows}}
 
@@ -1537,7 +1615,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
                     # A search is timed once, when it ran: the same query answered again from Hermes's cache took no time.
                     ran, summary["fresh"] = summary["fresh"], False
                     self._turns.setdefault(turn, []).append({"mode": summary["mode"], "via": summary["via"], "ms": summary["ms"] if ran else 0, "steps": summary.get("steps", []) if ran else [], "from": summary["from"],
-                                                             "pages": {_page_key(str(row["url"])) for row in served}})
+                                                             "tried": summary.get("tried", []), "pages": {_page_key(str(row["url"])) for row in served}})
                     _bounded(self._turns, REMEMBERED_TURNS)
                     inner[SERVED_KEY] = _served_line(summary, len(served))
             if not served:
@@ -1549,7 +1627,9 @@ class GrounderWebSearchProvider(WebSearchProvider):
                     key = _page_key(str(entry["url"]))
                     if key not in sources:
                         sources[key] = {"n": len(sources) + 1, "title": " ".join(str(entry.get("title") or "").split()), "url": str(entry["url"]),
-                                        "source": str(entry.get("source") or ""), "date": str(entry.get("date") or "")}
+                                        "source": str(entry.get("source") or ""), "date": str(entry.get("date") or ""),
+                                        # A page Grounder read for web_extract is Grounder direct's; a search row says where it came from (GRO-1258).
+                                        "from": DIRECT_NAME if tool_name == "web_extract" else str(entry.get("from") or "")}
                     entry["position"] = sources[key]["n"]
             notes = not named or turn not in self._noted
             if named and notes:
@@ -1591,7 +1671,8 @@ class GrounderWebSearchProvider(WebSearchProvider):
             return None
         with self._lock:
             fetched = self._fetched.pop((session_id, turn_id), None)
-        tail = [part for part in (_sources_list(response_text, sources), _card_line(searches) if searches else "", _fetched_line(fetched) if fetched else "") if part]
+        tried = list(dict.fromkeys(line for search in searches or [] for line in search.get("tried", [])))
+        tail = [part for part in (_sources_list(response_text, sources, tried), _card_line(searches) if searches else "", _fetched_line(fetched) if fetched else "") if part]
         # The answer goes back byte for byte with the tail after it: Hermes's CLI prints only the part after the text it already streamed, and a reply that no longer
         # starts with that text (a trailing newline cut off) is printed again whole under a "response transformed" heading, outside the box (GRO-727).
         gap = "\n" * max(0, 2 - (len(response_text) - len(response_text.rstrip("\n"))))
