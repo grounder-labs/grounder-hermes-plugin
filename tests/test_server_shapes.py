@@ -35,17 +35,14 @@ def test_the_plugin_reads_the_search_the_server_answers(plugin, stub, free):
     assert [(row["url"], row["title"]) for row in rows] == [(row["url"], row["title"]) for row in recorded["answer"]["results"]]
 
 
-# What every surface shows a person for a search, in the server's words (GRO-1183): the "Searched with" line Hermes writes under an answer and a citation in its
-# Sources list are the server's, recorded into api_shapes.json `display` by workers/router/test/surface-parity.test.ts. The MCP card and the LiteLLM provider say the same.
+# What every surface shows a person under an answer, in the server's words (GRO-1183, GRO-1290): the two boxes Hermes writes under an answer, their headings and a citation
+# in its Sources lists are the server's, recorded into api_shapes.json `display` by workers/router/test/surface-parity.test.ts. The MCP card and the LiteLLM provider say the same.
 DISPLAY = SHAPES["display"]
 
 
-@pytest.mark.parametrize("case", DISPLAY["searched_with"], ids=lambda case: case["name"])
-def test_the_line_under_an_answer_is_the_servers(plugin, case):
-    provider = plugin.provider
-    summary = provider._summary(case["answer"], case["shown"], case.get("sent") or {})
-    summary["pages"] = {f"https://example.com/{n}" for n in range(case["shown"])}
-    assert provider._card_line([summary]) == case["line"]
+@pytest.mark.parametrize("case", DISPLAY["headings"], ids=lambda case: case["name"])
+def test_the_headings_are_the_servers(plugin, case):
+    assert plugin.provider._headings(case["answer"]) == case["headings"]
 
 
 @pytest.mark.parametrize("case", DISPLAY["citations"], ids=lambda case: case["result"]["url"])
@@ -55,13 +52,15 @@ def test_a_citation_is_the_servers(plugin, case):
     assert plugin.provider._citation(source, result["url"]) == case["citation"]
 
 
-# Where each source came from and what was tried and not used (GRO-1258): the plugin builds the server's lists from the same answer.
+# Where each source came from and what was tried and not used (GRO-1258, GRO-1290): the plugin builds the server's boxes from the same answer.
 @pytest.mark.parametrize("case", DISPLAY["source_lists"], ids=lambda case: case["name"])
 def test_the_source_lists_are_the_servers(plugin, case):
     provider = plugin.provider
-    results = case["answer"]["results"]
-    assert [provider._from(result) for result in results] == case["from"]
-    assert provider._tried(case["answer"]) == case["tried"]
+    answer = case["answer"]
+    results = answer["results"]
+    assert [provider._from(result, provider._format_of(answer)) for result in results] == case["from"]
+    assert provider._tried(answer) == case["tried"]
+    assert provider._headings(answer) == case["headings"]
     used = [(provider._citation({"title": result["title"], "url": result["url"], "date": result["published_date"] or ""}, result["url"]), origin)
             for result, origin in zip(results, case["from"])]
-    assert provider._source_lists(used, case["tried"]) == case["lists"]
+    assert provider._source_lists(used, case["tried"], case["headings"]) == case["lists"]

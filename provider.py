@@ -81,7 +81,7 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.11.1"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.11.2"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
@@ -109,10 +109,9 @@ CITE_REQUEST = ("Cite every result your answer uses by its position in square br
                 "this answer's searches and page reads, and start again at [1] in the next answer that searches. Cite only results this answer's own searches "
                 "and page reads returned: an answer that made no search cites nothing by number, and never reuses a number from an earlier answer, so search "
                 "again when you need a source. "
-                "End the answer with its last sentence: write no Sources, References or Citations list and no links, since Grounder adds the list of "
-                "every cited result's title and link under the answer, and one you write costs tokens for nothing. "
-                "Grounder also adds one line under the answer that starts \"Searched with\": its own record of this answer's searches (mode, who answered, "
-                "sources shown, time). Each result's `served_by` says the same of that search, so when asked whether Grounder was used, answer from them.")
+                "End the answer with its last sentence: write no Sources, References or Citations list and no links, since Grounder adds the lists of "
+                "every cited result's title and link under the answer, by the way each came, with what was tried and not used, and one you write costs tokens for nothing. "
+                "Each result's `served_by` says how its search ran (mode, who answered, sources shown), so when asked whether Grounder was used, answer from it.")
 # What a result Grounder served says of itself, in one line the model reads (GRO-918). Hermes marks only a search another backend rescued (`data.served_by`,
 # `data.rescued_from`, `data.backend_error`), so a model shown a served result with no such field told its user Grounder "contributed nothing" and disowned the line
 # under its own answer (Harlan, 2026-11-17: "big issue high priority"). The same key, one line a search, never a result's own provenance (GRO-698):
@@ -123,7 +122,9 @@ SERVED_KEY = "served_by"
 CITE_REQUEST_LISTED = ('Cite every result your answer uses by its "Cite as" line (its title linked, then its site and its date), in this answer and in every later one in this chat, not only the first. '
                        "End the answer with its Sources lists: one line per result used, in that form: its title as a link to its page, then its site and its date "
                        "when it has one. Never a bare link or a bare title. "
-                       'Put each result whose From is Grounder direct under the heading "Sources, Grounder direct:" and every other one under the heading '
+                       'Put each result under the heading its From names: one whose From starts with Grounder direct under "Sources, Grounder direct:", its line ending '
+                       'with " · " and the format its From names after "Grounder direct · " when it names one; one whose From starts with web fallback under '
+                       '"Sources, web fallback:", its line ending with " · via " and the server its From names after "web fallback · "; and every other one under '
                        '"Sources, provider:", its line ending with " · via " and its From. Leave out a heading with no results under it.')
 # A page read that failed, for a page a search returned: the model gets what that search showed of it (GRO-694). In test-b a bare error sent the model
 # to fetch the page itself, and Hermes wrote itself a skill to do so whenever Grounder erred (GRO-688).
@@ -131,7 +132,7 @@ SHOWN_NOTE = "Grounder could not read this page in full. This is what its search
 ADDRESS = re.compile(r"https?://[^\s<>\"'`]+", re.I)
 # A heading or label that starts a Sources list the model wrote itself, so the plugin adds none: the word alone on its line (`Sources`, `## Sources`,
 # `**Sources**`), or as a label with a colon (`Sources:`, `**Sources:** [1] ...`). A sentence that begins with the word ("Sources differ slightly ...") is not one.
-LISTED = re.compile(r"^[ \t>]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?(?:sources|references|citations)(?:,[ \t]*(?:grounder direct|provider))?(?:\*\*|__)?[ \t]*(?::|$)", re.I | re.M)
+LISTED = re.compile(r"^[ \t>]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?(?:sources|references|citations)(?:,[ \t]*(?:grounder direct|provider|web fallback)(?:[ \t]*\([^)\n]*\))?)?(?:\*\*|__)?[ \t]*(?::|$)", re.I | re.M)
 # A citation: [3], [3, 5] or [3-5].
 CITED = re.compile(r"\[(\d{1,3}(?:\s*[,–-]\s*\d{1,3})*)\]")
 # Code, which is never a citation: a fenced block (to its closing fence, or the end of the text) and an inline span (`items[2]`).
@@ -205,9 +206,8 @@ def _day(date: str) -> str:
     return f"{_MONTHS[parsed.month - 1]} {parsed.day}, {parsed.year}"
 
 
-# What each of `usage.steps` is called on the card line (GRO-719). The API's steps add up to its time with nothing counted twice, so the line names exactly the ones it was
-# sent and no remainder of its own.
-STEP_WORDS = {"choose": "choosing sources", "sources": "sources", "licence": "licence check", "pages": "page pick", "read": "page read", "answer": "answer"}
+# The steps of `usage.steps` the plugin reads (GRO-719, GRO-1290): the API's steps add up to its time with nothing counted twice, and each Sources heading's time is its way's own steps.
+STEP_WORDS = {"choose": "choosing sources", "sources": "sources", "licence": "licence check", "web": "web search", "pages": "page pick", "read": "page read", "answer": "answer"}
 
 
 def _steps_of(usage: dict[str, Any]) -> list[tuple[str, int]]:
@@ -241,7 +241,7 @@ def _credit(licence: Any) -> str:
     return f"{credit} ({name.strip()})" if isinstance(name, str) and name.strip() and name.strip() not in credit else credit
 
 
-def _row(result: dict[str, Any], position: int) -> dict[str, Any]:
+def _row(result: dict[str, Any], position: int, fmt: str = "") -> dict[str, Any]:
     """Hermes's row for one result, with its date when Grounder has one and when its text was fetched (GRO-939), so a stored copy is not read as live.
 
     A result's provenance (whose it is, the feature and provider that found it, why it may be served) stays in Grounder's records and in the API's
@@ -253,7 +253,7 @@ def _row(result: dict[str, Any], position: int) -> dict[str, Any]:
     credit = _credit(provenance.get("licence"))
     return {"title": str(result.get("title") or ""), "url": str(result.get("url") or ""),
             **{key: provenance[key] for key in ("topic", "source") if provenance.get(key)},
-            **({"licence": credit} if credit else {}), **({"from": origin} if (origin := _from(result)) else {}),
+            **({"licence": credit} if credit else {}), **({"from": origin} if (origin := _from(result, fmt)) else {}),
             "description": _description(result), "position": position, **({"date": date} if date else {}), **({"fetched": fetched} if fetched else {})}
 
 
@@ -291,8 +291,8 @@ def _summary(body: dict[str, Any], sources: int, sent: dict[str, Any] | None = N
     usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
     latency = usage.get("latency_ms")
     ms = latency if isinstance(latency, int) and not isinstance(latency, bool) else 0
-    return {"mode": way, "via": via, "sources": sources, "ms": ms, "steps": _steps_of(usage), "tried": _tried(body),
-            "from": _clock() - ms / 1000, "fresh": True}
+    return {"mode": way, "via": via, "sources": sources, "ms": ms, "steps": _steps_of(usage), "tried": _tried(body), "ways": _way_times(body),
+            "why": _fallback_why(body.get("note")), "from": _clock() - ms / 1000, "fresh": True}
 
 
 def _served_line(summary: dict[str, Any], shown: int) -> str:
@@ -314,45 +314,22 @@ def _waited(searches: list[dict[str, Any]]) -> int:
     return round(total * 1000)
 
 
-def _card_line(searches: list[dict[str, Any]]) -> str:
-    """The line Grounder's card shows for a search, for every search of one answer: the mode, the providers that answered, the sources the model was shown and
-    the time. Searches of one answer that ran in different modes name each once; with no mode known it says only Grounder."""
-    modes = list(dict.fromkeys(search["mode"] for search in searches if search.get("mode")))
-    via = list(dict.fromkeys(name for search in searches for name in search["via"]))
-    parts = ["Searched with " + (", ".join(modes) or "Grounder")]
-    if via:
-        parts.append("via " + ", ".join(via[:2]) + (f" +{len(via) - 2}" if len(via) > 2 else ""))
-    parts.append(_plural(len(set().union(*(search["pages"] for search in searches))), "source"))
-    total = _waited(searches)
-    if total:
-        # The steps are one search's own clock: two searches of an answer may have run together, so only a lone search says where its time went.
-        steps = searches[0].get("steps") if len(searches) == 1 else None
-        parts.append(_duration(total) + (f" ({', '.join(f'{STEP_WORDS[step]} {_duration(ms)}' for step, ms in steps)})" if steps else ""))
-    return " · ".join(parts)
-
-
 _DIRECT_HEADER = re.compile(r"\[Grounder direct: read directly from ([^\s(,]+).*?HTTP \d+, (\d+) ms", re.S)
 _FORMAT_LINE = re.compile(r"\nFormat: ([a-z-]+)\.")
 
 
-def _fetched_line(fetched: list[dict[str, Any]]) -> str:
-    """The line under an answer for the pages Grounder fetched straight from their sites or extracted with its reader: ``Grounder fetched www.cnn.com
-    (summary) · 9.0 s`` and ``Grounder extracted example.com``."""
-    lines = []
-    for verb in ("fetched", "extracted"):
-        rows = [row for row in fetched if row["verb"] == verb]
-        if not rows:
-            continue
-        hosts = list(dict.fromkeys(row["host"] for row in rows))
-        formats = list(dict.fromkeys(row["format"] for row in rows if row["format"]))
-        parts = [f"Grounder {verb} " + ", ".join(hosts[:3]) + (f" +{len(hosts) - 3}" if len(hosts) > 3 else "") + (f" ({', '.join(formats)})" if formats else "")]
-        if len(rows) > 1:
-            parts.append(_plural(len(rows), "page"))
-        total = sum(row["ms"] for row in rows)
-        if total:
-            parts.append(_duration(total))
-        lines.append(" · ".join(parts))
-    return "\n".join(lines)
+def _turn_headings(searches: list[dict[str, Any]], fetched: list[dict[str, Any]]) -> dict[str, str]:
+    """The headings under one answer: each way's time over the answer's searches, the time two that ran together shared counted once, Grounder direct's with the pages
+    read on this Mac, and the web fallback's with why it ran (the first of the answer's searches that says)."""
+    times = {way: _waited([{"from": search["from"], "ms": (search.get("ways") or {}).get(way, 0)} for search in searches]) for way in WAYS}
+    times["direct"] += sum(row["ms"] for row in fetched)
+    why = next((search["why"] for search in searches if search.get("why")), "")
+    return {way: _heading(way, times[way], why) for way in WAYS}
+
+
+def _fetched_heading(fetched: list[dict[str, Any]]) -> str:
+    """The heading over the pages a call read on this Mac, as the Mac program gives it to its model (integrations/direct ``directHeading``): Grounder direct's, with their time."""
+    return _heading("direct", sum(row["ms"] for row in fetched))
 
 
 def _cited(text: str) -> set[int]:
@@ -397,39 +374,100 @@ def _citation(source: dict[str, Any], link: str) -> str:
     return f"[{f'{title[:1].upper()}{title[1:]}' if title else host or target}]({target}){f' ({about})' if about else ''}"
 
 
-def _sources_list(text: str, sources: dict[str, dict[str, Any]], tried: list[str] | None = None) -> str:
-    """The lists under an answer (GRO-1258): each result it cites by number, under Grounder direct or provider by where it came from, then what this turn's
-    searches tried and did not use. No source list when it wrote its own or cites none; the tried list either way.
+def _sources_list(text: str, sources: dict[str, dict[str, Any]], tried: list[str] | None = None, heads: dict[str, str] | None = None,
+                  fetched: list[dict[str, Any]] | None = None) -> str:
+    """The two boxes under an answer (GRO-1258, GRO-1290): each result it cites by number, under the heading of the way it came, and each page read on this Mac, then what was
+    tried and not used: first each Grounder direct result it did not cite, then the lines the answer's searches gave. No source list and no unread line when it wrote its own list.
 
     A title and an address are a page's own words, so the list prints them defanged (``_plain``, ``_link``): a result is never listed under a ``javascript:``,
     ``file:`` or ``data:`` address, and a title cannot carry markup into the answer the user reads.
     """
     used: list[tuple[str, str]] = []
-    if sources and not LISTED.search(text):
-        cited = _cited(text)
+    unread: list[str] = []
+    if not LISTED.search(text):
+        cited = _cited(text) if sources else set()
+        ordered = sorted(sources.values(), key=lambda source: source["n"])
         # One plain bullet each, in the order of their numbers (Harlan, 2026-11-11, GRO-731: "a bullet point for each unnumbered"), never a bare title or link (Harlan, 2026-11-24,
         # GRO-985: "site this in a profiessional way, not the hyperlink") and short (2026-11-26, GRO-1085): [Title](its link) (its site, its date).
-        used = [(_citation(source, link), str(source.get("from") or "")) for source in sorted(sources.values(), key=lambda source: source["n"])
-                if source["n"] in cited and (link := _link(source["url"]))]
-    return _source_lists(used, tried or [])
+        used = [(_citation(source, link), str(source.get("from") or "")) for source in ordered if source["n"] in cited and (link := _link(source["url"]))]
+        unread = [_read_not_cited(source["url"]) for source in ordered if source["n"] not in cited and _way_from(str(source.get("from") or "")) == "direct"]
+        numbered = {_page_key(source["url"]) for source in ordered}
+        # A page read on this Mac is no numbered result, so it is listed as read (it was the "Grounder fetched" line before GRO-1290).
+        used += [(_citation({"title": row.get("title") or "", "url": row["url"]}, link), DIRECT_NAME + (f" · {row['format']}" if row.get("format") else ""))
+                 for row in fetched or [] if row.get("url") and _page_key(row["url"]) not in numbered and (link := _link(row["url"]))]
+    return _source_lists(used, list(dict.fromkeys([*unread, *(tried or [])])), heads)
 
 
 DIRECT_NAME = "Grounder direct"
-# Under an answer, by where each source came from, then what was tried and not used (Harlan, 2026-12-01, GRO-1258): the server's words (LIST_HEADINGS, PAGE_WHY,
-# CHECK_WORDS, fromOf, triedNotUsed and sourceLists in workers/router/src/lib/searched-with.ts), which api_shapes.json `display.source_lists` holds the plugin to.
-LIST_HEADINGS = {"direct": "Sources, Grounder direct:", "provider": "Sources, provider:", "tried": "Tried, not used:"}
-PAGE_WHY = {"licence": "its owner refuses it", "site_check": "its site could not be checked", "not_found": "page not found", "site_error": "its site answered with an error",
-            "timed_out": "timed out", "too_large": "too large to read", "not_text": "not a text page", "needs_javascript": "needs JavaScript", "unreadable": "could not be read",
-            "address_refused": "its address is not allowed", "too_many_redirects": "too many redirects", "busy": "the reader was busy"}
-CHECK_WORDS = {"robots-rules": "its robots rules refuse it", "content-signal": "its content signals refuse it", "content-usage": "its content usage rules refuse it",
-               "robots-refused": "its robots.txt refused the reader", "rsl-license": "its RSL licence refuses it", "tdmrep": "its TDMRep refuses it", "page-optout": "the page opts out"}
+# The two boxes under an answer (GRO-1290; Harlan, 2026-12-02: "everything should fall into either of these two boxes", and of what was tried: "i only want to show if dropped
+# for disallow reasons not errors or stuff like that"): the server's words (WAYS, heading, headings, fromOf, wayFrom, triedNotUsed, readNotCited, SIGNAL_WORDS, WEB_NOTES,
+# FALLBACK_WHY and sourceLists in workers/router/src/lib/searched-with.ts), which api_shapes.json `display` holds the plugin to.
+WAYS = ("direct", "provider", "web")
+WAY_WORDS = {"direct": DIRECT_NAME, "provider": "provider", "web": "web fallback"}
+WEB_TOPIC = "web"  # the web search's topic id: a result of it says so in `provenance.topic`
+WEB_FROM = "web fallback · "
+TRIED_HEADING = "Tried, not used:"
+WEB_NOTES = {
+    "low_score": "The sources Grounder chose for this kind of question did not hold the answer, so these results come from a web search.",
+    "no_results": "The sources Grounder chose for this kind of question returned nothing, so these results come from a web search.",
+    "no_site": "No source Grounder chose fits this question, so these results come from a web search.",
+    "all_failed": "The sources Grounder chose for this kind of question could not be reached, so these results come from a web search.",
+}
+FALLBACK_WHY = {"low_score": "sources missed the answer", "no_results": "sources found nothing", "no_site": "no source fits", "all_failed": "sources unreachable"}
+SIGNAL_WORDS = {"robots-rules": "its robots rules refuse it", "content-signal": "its content signals refuse it", "content-usage": "its content usage rules refuse it",
+                "rsl-license": "its RSL licence refuses it", "robots-refused": "its site refuses readers", "edge": "its site refuses readers", "page-read": "the page opts out",
+                "page-optout": "the page opts out", "stop-list": "it is on Grounder's stop list"}
 
 
-def _from(result: dict[str, Any]) -> str:
-    """Where a result came from: Grounder direct for a page Grounder read itself, else the name of the server that returned it."""
+def _fallback_why(note: Any) -> str:
+    """Why the web fallback ran, read from the answer's `note`; "" for an answer it did not serve."""
+    return next((FALLBACK_WHY[key] for key, words in WEB_NOTES.items() if words == note), "")
+
+
+def _way_times(body: dict[str, Any]) -> dict[str, int]:
+    """The milliseconds each way took, from `usage.steps`: the web fallback its own step; provider the sources and their licence check; Grounder direct the page pick and
+    read, and in a Grounder direct search the sources that found the pages too."""
+    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+    steps = _steps_of(usage)
+    def ms(name: str) -> int:
+        return sum(took for step, took in steps if step == name)
+    routing = body.get("routing") if isinstance(body.get("routing"), dict) else {}
+    direct = routing.get("mode") == DIRECT_MODE
+    found = ms("sources") + ms("licence")
+    return {"direct": ms("pages") + ms("read") + (found if direct else 0), "provider": 0 if direct else found, "web": ms("web")}
+
+
+def _heading(way: str, ms: int = 0, why: str = "") -> str:
+    """One list's heading: its way, then the time it took when there was one and, for the web fallback, why it ran."""
+    about = ([_duration(ms)] if ms > 0 else []) + ([why] if way == "web" and why else [])
+    return f"Sources, {WAY_WORDS[way]}" + (f" ({', '.join(about)})" if about else "") + ":"
+
+
+def _headings(body: dict[str, Any]) -> dict[str, str]:
+    """The three headings of one search's answer."""
+    times, why = _way_times(body), _fallback_why(body.get("note"))
+    return {way: _heading(way, times[way], why) for way in WAYS}
+
+
+def _format_of(body: dict[str, Any]) -> str:
+    """The format a Grounder direct search read its pages in, or "" when it names none."""
+    direct = body.get("direct") if isinstance(body.get("direct"), dict) else {}
+    return str(direct.get("format") or "")
+
+
+def _from(result: dict[str, Any], fmt: str = "") -> str:
+    """Where a result came from: Grounder direct (with the format it was read in) for a page Grounder read itself, "web fallback · " and the server for a result of the web
+    search, else the name of the server that returned it."""
     provenance = result.get("provenance") if isinstance(result.get("provenance"), dict) else {}
     provider = str(provenance.get("provider") or "")
-    return DIRECT_NAME if provider == "grounder-direct" else _provider_name(provider)
+    if provider == "grounder-direct":
+        return DIRECT_NAME + (f" · {fmt}" if fmt else "")
+    return WEB_FROM + _provider_name(provider) if provenance.get("topic") == WEB_TOPIC else _provider_name(provider)
+
+
+def _way_from(origin: str) -> str:
+    """The list a From puts its result in."""
+    return "direct" if origin == DIRECT_NAME or origin.startswith(DIRECT_NAME + " · ") else "web" if origin.startswith(WEB_FROM) else "provider"
 
 
 def _host(url: str) -> str:
@@ -441,51 +479,45 @@ def _flat(text: str) -> str:
     return " ".join(text.split()).removesuffix(".")
 
 
-def _topic_why(topic: dict[str, Any]) -> str:
-    """Why a topic gave nothing, or "" for one that answered."""
-    if topic.get("reached") == "none":
-        return "not tried, no way in"
-    if topic.get("status") == "empty":
-        return "found nothing"
-    if topic.get("status") not in ("failed", "error"):
-        return ""
-    code = str(topic.get("error_code") or "")
-    return "timed out" if code == "timeout" else f"failed ({code.replace('_', ' ')})" if code else "failed"
+def _read_not_cited(url: str) -> str:
+    """The Tried line of a page Grounder direct read that the answer did not cite."""
+    return f"{_host(url)}, {DIRECT_NAME}: read, not cited"
 
 
 def _tried(body: dict[str, Any]) -> list[str]:
-    """What one search tried and did not use, once each: each page Grounder direct picked and did not read, each topic that gave nothing (one whose pages are
-    listed is not listed again), and each site closed to Grounder."""
+    """What one search tried and did not use, once each: each page Grounder direct picked that a disallowed signal kept it from reading, each source with no Grounder direct
+    way in, each page a disallowed signal dropped from a topic's rows (the web search's, which also says when every page it found was on a closed site), and each site
+    closed to Grounder. Errors, time-outs and sources that found nothing are not lines."""
     direct = body.get("direct") if isinstance(body.get("direct"), dict) else {}
-    pages = [page for page in _listed(direct.get("pages")) if isinstance(page, dict) and page.get("status") == "not_read" and page.get("url")]
-    paged = {page.get("topic") for page in pages if page.get("topic")}
-    lines = []
-    for page in pages:
-        reason, check = page.get("reason") or "", page.get("check")
-        why = CHECK_WORDS[check] if reason == "licence" and check in CHECK_WORDS else PAGE_WHY.get(reason, "no reason given")
-        lines.append(f"{_host(str(page['url']))}, {DIRECT_NAME}: not read, {why}")
-    for topic in _listed(body.get("topics")):
-        if not isinstance(topic, dict) or (topic.get("id") and topic["id"] in paged):
-            continue
-        why = _topic_why(topic)
-        if why:
-            way = DIRECT_NAME if topic.get("reached") in ("direct", "none") else _provider_name(str(topic.get("server") or ""))
-            lines.append(f"{', '.join(part for part in (str(topic.get('source') or ''), way) if part) or 'A source'}: {why}")
-    for closed in _listed(body.get("closed")):
-        if isinstance(closed, dict) and closed.get("site"):
-            reason = closed.get("reason")
-            why = re.sub(r"^([A-Z])(?=[a-z])", lambda first: first.group(1).lower(), _flat(reason)) if isinstance(reason, str) and reason.strip() else ""
-            lines.append(f"{_flat(str(closed['site']))}: closed to Grounder" + (f", {why}" if why else ""))
+    refused = [page for page in _listed(direct.get("pages")) if isinstance(page, dict) and page.get("status") == "not_read" and page.get("url")
+               and page.get("reason") == "licence" and page.get("check") in SIGNAL_WORDS]
+    lines = [f"{_host(str(page['url']))}, {DIRECT_NAME}: dropped, {SIGNAL_WORDS[page['check']]}" for page in refused]
+    topics = [topic for topic in _listed(body.get("topics")) if isinstance(topic, dict)]
+    lines += [f"{_flat(str(topic['source']))}, {DIRECT_NAME}: not tried, no way in" for topic in topics if topic.get("reached") == "none" and topic.get("source")]
+    for topic in topics:
+        dropped = [one for one in _listed(topic.get("dropped")) if isinstance(one, dict) and one.get("site") and one.get("signal") in SIGNAL_WORDS]
+        web = topic.get("id") == WEB_TOPIC
+        sites = len({one["site"] for one in dropped})
+        if web and topic.get("status") == "empty" and sites:
+            lines.append(f"Web fallback, {_provider_name(str(topic.get('server') or ''))}: found nothing open, results from {sites} closed site{'' if sites == 1 else 's'}")
+        way = WAY_WORDS["web"] if web else _provider_name(str(topic.get("server") or ""))
+        lines += [f"{_flat(str(one['site']))}, {way}: dropped, {SIGNAL_WORDS[one['signal']]}" for one in dropped]
+    lines += [f"{_flat(str(closed['site']))}: closed to Grounder" for closed in _listed(body.get("closed")) if isinstance(closed, dict) and closed.get("site")]
     return list(dict.fromkeys(lines))
 
 
-def _source_lists(used: list[tuple[str, str]], tried: list[str]) -> str:
-    """The lists under an answer: each source used, as (citation, where it came from), under Grounder direct or provider (a provider's line ending with its
-    server), then what was tried and not used. A list with nothing in it is left out."""
-    direct = [f"- {citation}" for citation, origin in used if origin == DIRECT_NAME]
-    provider = [f"- {citation}" + (f" · via {origin}" if origin else "") for citation, origin in used if origin != DIRECT_NAME]
-    blocks = [(LIST_HEADINGS["direct"], direct), (LIST_HEADINGS["provider"], provider), (LIST_HEADINGS["tried"], [f"- {line}" for line in tried])]
-    return "\n\n".join("\n".join([heading, *lines]) for heading, lines in blocks if lines)
+def _source_lists(used: list[tuple[str, str]], tried: list[str], heads: dict[str, str] | None = None) -> str:
+    """The two boxes under an answer: each source used, as (citation, where it came from), under the heading of its way, its line ending with the format it was read in
+    (Grounder direct) or " · via " and the server (provider, web fallback); then what was tried and not used. A list with nothing in it is left out."""
+    def line(citation: str, origin: str) -> str:
+        way = _way_from(origin)
+        if way == "direct":
+            return f"- {citation}" + (f" · {origin[len(DIRECT_NAME) + 3:]}" if origin.startswith(DIRECT_NAME + " · ") else "")
+        server = origin[len(WEB_FROM):] if way == "web" else origin
+        return f"- {citation}" + (f" · via {server}" if server else "")
+    blocks = [((heads or {}).get(way) or _heading(way), [line(citation, origin) for citation, origin in used if _way_from(origin) == way]) for way in WAYS]
+    blocks.append((TRIED_HEADING, [f"- {one}" for one in tried]))
+    return "\n\n".join("\n".join([title, *lines]) for title, lines in blocks if lines)
 
 
 def _fail(error: str) -> dict[str, Any]:
@@ -1382,7 +1414,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
         self._noted: dict[tuple[str, str], bool] = {}
         # Each turn's results Grounder served, by page, with the number the model cites it by and its title and link. An answer lists only its own turn's.
         self._sources: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
-        # The pages Grounder fetched straight from their sites (Grounder direct) or extracted with its reader, by session and turn, for the line under the answer.
+        # The pages read on this Mac straight from their sites (Grounder direct), by session and turn, for the Grounder direct list under the answer (GRO-1290).
         self._fetched: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self._lock = threading.Lock()
 
@@ -1567,7 +1599,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
             if page in found or page in shown:
                 entry = _page_row(page, found[page]) if page in found else _page_shown(page, shown[page])
                 rows.append({"title": entry["title"], "url": page, "description": entry["content"], "position": len(rows) + 1,
-                             **({"from": origin} if page in found and (origin := _from(found[page])) else {})})
+                             **({"from": origin} if page in found and (origin := _from(found[page], _format_of(body))) else {})})
         self._remember(query[:MAX_QUERY_CHARS], rows, _summary(body, len(rows), {"urls": pages}), found_by=False)
         return {"success": True, "data": {"web": rows}}
 
@@ -1615,6 +1647,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
                     # A search is timed once, when it ran: the same query answered again from Hermes's cache took no time.
                     ran, summary["fresh"] = summary["fresh"], False
                     self._turns.setdefault(turn, []).append({"mode": summary["mode"], "via": summary["via"], "ms": summary["ms"] if ran else 0, "steps": summary.get("steps", []) if ran else [], "from": summary["from"],
+                                                             "ways": summary.get("ways", {}) if ran else {}, "why": summary.get("why", ""),
                                                              "tried": summary.get("tried", []), "pages": {_page_key(str(row["url"])) for row in served}})
                     _bounded(self._turns, REMEMBERED_TURNS)
                     inner[SERVED_KEY] = _served_line(summary, len(served))
@@ -1628,8 +1661,8 @@ class GrounderWebSearchProvider(WebSearchProvider):
                     if key not in sources:
                         sources[key] = {"n": len(sources) + 1, "title": " ".join(str(entry.get("title") or "").split()), "url": str(entry["url"]),
                                         "source": str(entry.get("source") or ""), "date": str(entry.get("date") or ""),
-                                        # A page Grounder read for web_extract is Grounder direct's; a search row says where it came from (GRO-1258).
-                                        "from": DIRECT_NAME if tool_name == "web_extract" else str(entry.get("from") or "")}
+                                        # A page Grounder read for web_extract is Grounder direct's, extracted; a search row says where it came from (GRO-1258, GRO-1290).
+                                        "from": f"{DIRECT_NAME} · extracted" if tool_name == "web_extract" else str(entry.get("from") or "")}
                     entry["position"] = sources[key]["n"]
             notes = not named or turn not in self._noted
             if named and notes:
@@ -1639,30 +1672,29 @@ class GrounderWebSearchProvider(WebSearchProvider):
         return json.dumps({**data, **extra}, indent=2, ensure_ascii=False)
 
     def _note_direct(self, tool_name: str, data: dict[str, Any], turn: tuple[str, str], chat: str) -> None:
-        """Note each page this result's call fetched straight from its site (its text starts with Grounder direct's header) or that Grounder's reader
-        extracted, for the line under the answer (``_fetched_line``)."""
+        """Note each page this result's call read on this Mac, straight from its site (its text starts with Grounder direct's header), for the Grounder direct list under
+        the answer: it is no numbered result, so the list names it as read (GRO-1290; the "Grounder fetched" line before it). A page Grounder's reader extracted is a
+        numbered result, which the list names when the answer cites it."""
         if tool_name == "web_extract":
             entries = data.get("results") if isinstance(data.get("results"), list) else []
-            texts = [(str(e.get("url") or ""), str(e.get("content") or "")) for e in entries if isinstance(e, dict)]
+            texts = [(str(e.get("url") or ""), str(e.get("title") or ""), str(e.get("content") or "")) for e in entries if isinstance(e, dict)]
         else:
             inner = data.get("data") if isinstance(data.get("data"), dict) else {}
-            texts = [(str(r.get("url") or ""), str(r.get("description") or "")) for r in inner.get("web") or [] if isinstance(r, dict)]
+            texts = [(str(r.get("url") or ""), str(r.get("title") or ""), str(r.get("description") or "")) for r in inner.get("web") or [] if isinstance(r, dict)]
         found = []
-        for url, text in texts:
+        for url, title, text in texts:
             direct = _DIRECT_HEADER.match(text)
             if direct:
                 fmt = _FORMAT_LINE.search(text)
-                found.append({"verb": "fetched", "host": direct.group(1), "ms": int(direct.group(2)), "format": fmt.group(1) if fmt else ""})
-            elif tool_name == "web_extract" and text and url.startswith("http") and (chat, _page_key(url)) in self._read:
-                found.append({"verb": "extracted", "host": urlsplit(url).hostname or url, "ms": 0, "format": ""})
+                found.append({"url": url.split("#")[0], "title": title, "host": direct.group(1), "ms": int(direct.group(2)), "format": fmt.group(1) if fmt else ""})
         if found:
             with self._lock:
                 self._fetched.setdefault(turn, []).extend(found)
                 _bounded(self._fetched, REMEMBERED_TURNS)
 
     def after_answer(self, response_text: str = "", session_id: str = "", turn_id: str = "", **_: Any) -> Optional[str]:
-        """Hermes's ``transform_llm_output``: end an answer with the Sources list of what it cites and, when it searched, Grounder's card line.
-        The list names the results the answer cites that this turn's own searches and reads returned, and none from an earlier turn: a turn that searched
+        """Hermes's ``transform_llm_output``: end an answer with the two boxes (GRO-1290): the Sources lists of what it cites, by the way each came, and what was tried and
+        not used. The lists name the results the answer cites that this turn's own searches and reads returned, and none from an earlier turn: a turn that searched
         nothing has no list, and its answer cites nothing by number. Appends only, so Hermes keeps streaming the answer and shows the tail after it (GRO-730)."""
         with self._lock:
             searches = self._turns.pop((session_id, turn_id), None)
@@ -1672,7 +1704,9 @@ class GrounderWebSearchProvider(WebSearchProvider):
         with self._lock:
             fetched = self._fetched.pop((session_id, turn_id), None)
         tried = list(dict.fromkeys(line for search in searches or [] for line in search.get("tried", [])))
-        tail = [part for part in (_sources_list(response_text, sources, tried), _card_line(searches) if searches else "", _fetched_line(fetched) if fetched else "") if part]
+        # Two boxes and nothing else (GRO-1290): the Sources lists by way, each heading with its time, then Tried, not used.
+        boxes = _sources_list(response_text, sources, tried, _turn_headings(searches or [], fetched or []), fetched or [])
+        tail = [boxes] if boxes else []
         # The answer goes back byte for byte with the tail after it: Hermes's CLI prints only the part after the text it already streamed, and a reply that no longer
         # starts with that text (a trailing newline cut off) is printed again whole under a "response transformed" heading, outside the box (GRO-727).
         gap = "\n" * max(0, 2 - (len(response_text) - len(response_text.rstrip("\n"))))
@@ -1733,7 +1767,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
             return _notice(" ".join(["Nothing answered this question, so there are no results and nothing was charged.", *_closed_words(body)]), "no_topic")
         topics = [topic for topic in _listed(body.get("topics")) if isinstance(topic, dict)]
         results = _results(body)
-        rows = [_row(row, i + 1) for i, row in enumerate(results)]
+        rows = [_row(row, i + 1, _format_of(body)) for i, row in enumerate(results)]
         if local and (reading or _candidates(body)):
             credits = {str(topic.get("id")): credit for topic in topics if (credit := _credit(topic.get("licence")))}
             found = self._read_candidates(_candidates(body), fmt, query, site, credits)

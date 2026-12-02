@@ -126,7 +126,8 @@ def test_a_list_the_model_wrote_under_a_heading_or_label_is_left_alone(plugin, s
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q"))
     text = f"It is so [1].\n\n{written}"
-    assert "- [Title a" not in provider.after_answer(text, session_id="s", turn_id="t")
+    # Nothing else is under it: with nothing tried and not used, the answer is left as it was (GRO-1290).
+    assert provider.after_answer(text, session_id="s", turn_id="t") is None
 
 
 @pytest.mark.parametrize("sentence", ["Sources differ slightly on the day [1].", "References to it are scarce [1].", "Citations of the paper vary [1]."])
@@ -145,7 +146,7 @@ def test_a_bracketed_number_inside_code_cites_nothing(plugin, stub, keyed, text)
     stub.search_body = _routed(PAGE_A, PAGE_B, PAGE_C)  # the results the code's numbers would name
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q"))
-    assert "Sources, " not in provider.after_answer(text, session_id="s", turn_id="t")
+    assert provider.after_answer(text, session_id="s", turn_id="t") is None
 
 
 def test_a_citation_next_to_code_still_counts(plugin, stub, keyed):

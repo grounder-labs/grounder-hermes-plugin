@@ -745,7 +745,7 @@ def test_a_search_asks_for_citations_last_and_only_with_results(plugin, stub, ke
     provider = plugin.GrounderWebSearchProvider()
     first = json.loads(provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t"))
     assert list(first)[-1:] == ["cite_sources"] and "pages" not in first  # the note that said Grounder saves no page to a file is gone: Hermes's own footer is true now
-    assert "Grounder also adds one line under the answer that starts \"Searched with\"" in first["cite_sources"] and "`served_by`" in first["cite_sources"]
+    assert "with what was tried and not used" in first["cite_sources"] and "`served_by`" in first["cite_sources"] and "Searched with" not in first["cite_sources"]
     assert first["cite_sources"].startswith("Cite every result your answer uses by its position in square brackets, like [3]. Positions belong to this answer alone")
     assert "write no Sources, References or Citations list" in first["cite_sources"]
     stub.search_body = {"query": "q", "results": []}
@@ -787,15 +787,18 @@ def test_a_row_carries_the_credit_its_source_asks_for_and_says_nothing_when_it_a
         "Source: Wikivoyage contributors (en.wikivoyage.org), CC BY-SA 4.0", "Source: Internal Revenue Service (irs.gov)", None, None]
 
 
-def test_an_answer_that_searched_ends_with_the_card_line_once(plugin, stub, keyed):
-    stub.search_body = ROUTED
+def test_an_answer_that_searched_ends_with_its_two_boxes_once(plugin, stub, keyed):
+    stub.search_body = {**ROUTED, "usage": {"latency_ms": 1432, "steps": [{"step": "sources", "latency_ms": 1200}]},
+                        "closed": [{"site": "nytimes.com", "reason": "Its owner allows none of the ways Grounder reaches a site."}]}
     provider = plugin.GrounderWebSearchProvider()
     shown = json.dumps(provider.search("q"))
     # A result with no rows is one the model was shown nothing of: it is not a source and not a line.
     assert provider.after_tool("web_search", {"query": "q"}, "{}", session_id="s", turn_id="t0") is None
     assert provider.after_answer("The answer.\n", session_id="s", turn_id="t0") is None
     provider.after_tool("web_search", {"query": "q"}, shown, session_id="s", turn_id="t")
-    assert provider.after_answer("The answer.\n", session_id="s", turn_id="t") == "The answer.\n\nTried, not used:\n- arxiv.org: failed\n\nSearched with Grounder provider · via developer.mozilla.org, espn.com +1 · 1 source · 1.4 s"
+    # Two boxes and nothing after them (GRO-1290): the Sources lists by way, each heading with its time, then Tried, not used, where a source that failed is no line.
+    assert provider.after_answer("The answer [1].\n", session_id="s", turn_id="t") == (
+        "The answer [1].\n\nSources, provider (1.2 s):\n- [A](https://example.com/a) (example.com) · via Brave\n\nTried, not used:\n- nytimes.com: closed to Grounder")
     assert provider.after_answer("Again.", session_id="s", turn_id="t") is None
     # The answer comes back byte for byte with the tail after it, whatever it ends in: Hermes's CLI prints only what follows the text it streamed (GRO-727).
     for ending in ("", " ", "\n", "\n\n", "\n\n\n"):
@@ -817,7 +820,8 @@ def test_a_result_grounder_served_says_so_with_the_mode_who_answered_and_how_man
     cut = {**found, "data": {**found["data"], "web": found["data"]["web"][:5]}}
     shown = json.loads(provider.after_tool("web_search", {"query": "scores"}, json.dumps(cut), session_id="s", turn_id="t"))
     assert shown["data"]["served_by"] == "Grounder provider via apnews.com, espn.com; 5 of its 10 results shown"
-    assert provider.after_answer("A", session_id="s", turn_id="t") == "A\n\nSearched with Grounder provider · via apnews.com, espn.com · 5 sources · 1.4 s"
+    # An answer that cites nothing, of a search that tried nothing it was refused, has nothing under it (GRO-1290).
+    assert provider.after_answer("A", session_id="s", turn_id="t") is None
     # Every result of the turn says it, not only the one that carries the notes, and one shown whole names no count.
     whole = json.loads(provider.after_tool("web_search", {"query": "scores"}, json.dumps(found), session_id="s", turn_id="t2"))
     assert whole["data"]["served_by"] == "Grounder provider via apnews.com, espn.com"
@@ -855,28 +859,28 @@ def test_a_read_says_how_many_of_its_pages_grounder_read(plugin, stub, keyed):
 
 
 def _two_searches(plugin, stub, monkeypatch, clock, answer="A"):
-    """Two searches of one turn, each of 300 ms by Grounder's count, that end at the times ``clock`` gives; the line under the answer."""
+    """Two searches of one turn, each of 300 ms by Grounder's count, that end at the times ``clock`` gives; the boxes under the answer."""
     ticks = iter(clock)
     monkeypatch.setattr(plugin.provider, "_clock", lambda: next(ticks))
     provider = plugin.GrounderWebSearchProvider()
     for query in ("one", "two"):
-        stub.search_body = {**ROUTED, "usage": {"latency_ms": 300}, "topics": ROUTED["topics"][:1],
+        stub.search_body = {**ROUTED, "usage": {"latency_ms": 300, "steps": [{"step": "sources", "latency_ms": 300}]}, "topics": ROUTED["topics"][:1],
                             "results": [{**RESULT, "url": f"https://example.com/{query}"}]}
         provider.after_tool("web_search", {"query": query}, json.dumps(provider.search(query)), session_id="s", turn_id="t")
     return provider.after_answer(answer, session_id="s", turn_id="t")
 
 
-def test_every_search_of_a_turn_is_on_the_one_line_and_the_time_is_what_the_user_waited(plugin, stub, keyed, monkeypatch):
+def test_every_search_of_a_turn_is_under_one_heading_whose_time_is_what_the_user_waited(plugin, stub, keyed, monkeypatch):
     # One after the other, the waits add up.
-    assert _two_searches(plugin, stub, monkeypatch, [10.0, 20.0]) == "A\n\nSearched with Grounder provider · via developer.mozilla.org · 2 sources · 600 ms"
+    assert _two_searches(plugin, stub, monkeypatch, [10.0, 20.0], "A [1] [2]").startswith("A [1] [2]\n\nSources, provider (600 ms):\n- [A](https://example.com/one)")
 
 
-def test_searches_that_ran_together_share_their_time_and_the_line_counts_the_pages_once(plugin, stub, keyed, monkeypatch):
+def test_searches_that_ran_together_share_their_time(plugin, stub, keyed, monkeypatch):
     # Two that overlap (parallel tool calls) took 400 ms of the user's time, not 600: 0.5.14 summed the latencies ("39 sources · 37.7 s" for five).
-    assert _two_searches(plugin, stub, monkeypatch, [10.0, 10.1]) == "A\n\nSearched with Grounder provider · via developer.mozilla.org · 2 sources · 400 ms"
+    assert _two_searches(plugin, stub, monkeypatch, [10.0, 10.1], "A [1] [2]").startswith("A [1] [2]\n\nSources, provider (400 ms):\n")
 
 
-def test_the_line_counts_the_rows_the_model_was_shown_not_the_rows_hermes_asked_for(plugin, stub, keyed):
+def test_the_lists_name_only_the_rows_the_model_was_shown_not_the_rows_hermes_asked_for(plugin, stub, keyed):
     # Hermes asks the backend for a bucketed number of rows (3 becomes 10) and cuts them to the model's limit before the hook sees the result.
     stub.search_body = _routed(*(f"https://example.com/{i}" for i in range(10)))
     provider = plugin.GrounderWebSearchProvider()
@@ -884,17 +888,17 @@ def test_the_line_counts_the_rows_the_model_was_shown_not_the_rows_hermes_asked_
     assert len(got["data"]["web"]) == 10
     cut = json.dumps({**got, "data": {"web": got["data"]["web"][:3]}})
     provider.after_tool("web_search", {"query": "q", "limit": 3}, cut, session_id="s", turn_id="t")
-    assert provider.after_answer("A", session_id="s", turn_id="t").endswith("· 3 sources · 1.4 s")
+    assert provider.after_answer("A [1-5]", session_id="s", turn_id="t").count("\n- [") == 3
 
 
-def test_a_search_answered_again_from_hermess_cache_is_counted_but_not_timed_again(plugin, stub, keyed):
-    stub.search_body = ROUTED
+def test_a_search_answered_again_from_hermess_cache_is_listed_but_not_timed_again(plugin, stub, keyed):
+    stub.search_body = {**ROUTED, "usage": {"latency_ms": 1432, "steps": [{"step": "sources", "latency_ms": 1432}]}}
     provider = plugin.GrounderWebSearchProvider()
     shown = json.dumps(provider.search("q"))
     provider.after_tool("web_search", {"query": "q"}, shown, session_id="s", turn_id="t1")
-    assert provider.after_answer("A", session_id="s", turn_id="t1").endswith("· 1 source · 1.4 s")
+    assert provider.after_answer("A [1]", session_id="s", turn_id="t1").split("\n")[2] == "Sources, provider (1.4 s):"
     provider.after_tool("web_search", {"query": "q"}, shown, session_id="s", turn_id="t2")  # the plugin was not asked: Hermes had the answer
-    assert provider.after_answer("A", session_id="s", turn_id="t2").endswith("· 1 source")
+    assert provider.after_answer("A [1]", session_id="s", turn_id="t2").split("\n")[2] == "Sources, provider:"
 
 
 def test_no_line_for_a_turn_grounder_did_not_search(plugin, stub, keyed):
@@ -984,15 +988,13 @@ def test_results_are_numbered_across_the_turn_and_a_page_keeps_its_number(plugin
     assert [row["position"] for row in searched("three", "t2")["data"]["web"]] == [1, 2]
 
 
-def test_the_plugin_writes_the_sources_list_of_what_the_answer_cites_then_the_card_line(plugin, stub, keyed):
+def test_the_plugin_writes_the_sources_lists_of_what_the_answer_cites_and_nothing_after(plugin, stub, keyed):
     provider = plugin.GrounderWebSearchProvider()
     stub.search_body = _routed(PAGE_A, PAGE_B, PAGE_C)
     provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t")
     answer = provider.after_answer("Wind is cheap [3], and cheaper still [1, 3].\n", session_id="s", turn_id="t")
     assert answer == ("Wind is cheap [3], and cheaper still [1, 3].\n\nSources, provider:\n"
-                      f"- [Title a]({PAGE_A}) (example.com) · via Brave\n- [Title c]({PAGE_C}) (example.com) · via Brave\n\n"
-                      "Tried, not used:\n- arxiv.org: failed\n\n"
-                      "Searched with Grounder provider · via developer.mozilla.org, espn.com +1 · 3 sources · 1.4 s")
+                      f"- [Title a]({PAGE_A}) (example.com) · via Brave\n- [Title c]({PAGE_C}) (example.com) · via Brave")
     # A range counts each number in it, and a number no result has is left alone.
     provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t2")
     assert "- [Title b]" in provider.after_answer("See [2-3] and [9].", session_id="s", turn_id="t2")
@@ -1001,17 +1003,19 @@ def test_the_plugin_writes_the_sources_list_of_what_the_answer_cites_then_the_ca
 def test_no_list_is_added_to_an_answer_that_wrote_its_own_or_cites_none(plugin, stub, keyed, in_chat):
     provider = plugin.GrounderWebSearchProvider()
     stub.search_body = _routed(PAGE_A)
-    card = "Searched with Grounder provider · via developer.mozilla.org, espn.com +1 · 1 source · 1.4 s"
     for turn, text in (("t1", "It is so [1].\n\n**Sources**\n1. A — https://example.com/a"), ("t2", "It is so [1].\n## References\n- a"),
                        ("t3", "It is so, as Example says.")):
         provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id=turn)
-        assert provider.after_answer(text, session_id="s", turn_id=turn) == f"{text}\n\nTried, not used:\n- arxiv.org: failed\n\n{card}"
-    # A turn that only read a page gets its list and, instead of a card line, the line saying Grounder extracted it.
+        assert provider.after_answer(text, session_id="s", turn_id=turn) is None
+    # A turn that only read a page gets its list, the page under Grounder direct as extracted, and nothing after it (GRO-1290).
     stub.search_body = {"results": [_page(PAGE_A)]}
     provider.extract([PAGE_A])
     page = json.dumps({"results": [{"url": PAGE_A, "title": "T", "content": "x", "error": None}]})
     provider.after_tool("web_extract", {}, page, session_id="s", turn_id="t4")
-    assert provider.after_answer("Read [1].", session_id="s", turn_id="t4") == f"Read [1].\n\nSources, Grounder direct:\n- [T]({PAGE_A}) (example.com)\n\nGrounder extracted example.com"
+    assert provider.after_answer("Read [1].", session_id="s", turn_id="t4") == f"Read [1].\n\nSources, Grounder direct:\n- [T]({PAGE_A}) (example.com) · extracted"
+    # One it read and did not cite is in Tried, not used.
+    provider.after_tool("web_extract", {}, page, session_id="s", turn_id="t5")
+    assert provider.after_answer("Read it.", session_id="s", turn_id="t5") == "Read it.\n\nTried, not used:\n- example.com, Grounder direct: read, not cited"
 
 
 def test_a_host_that_names_no_turn_keeps_the_searchs_positions_and_the_model_writes_the_list(plugin, stub, keyed):
@@ -1254,12 +1258,12 @@ def test_grounder_search_reads_pages_whole_and_reports_failures(plugin, stub, ke
     assert not json.loads(plugin.GrounderWebSearchProvider().search_tool({"query": "q"}))["success"]
 
 
-def test_grounder_search_gets_the_card_line(plugin, stub, keyed):
+def test_grounder_search_gets_the_two_boxes(plugin, stub, keyed):
     stub.search_body = ROUTED
     provider = plugin.GrounderWebSearchProvider()
     shown = provider.search_tool({"query": "q"})
     provider.after_tool("grounder_search", {"query": "q"}, shown, session_id="s", turn_id="t")
-    assert "Searched with Grounder" in provider.after_answer("A", session_id="s", turn_id="t")
+    assert provider.after_answer("A [1]", session_id="s", turn_id="t") == "A [1]\n\nSources, provider:\n- [A](https://example.com/a) (example.com) · via Brave"
 
 
 def test_a_hermes_that_refuses_the_tools_keeps_web_search(plugin):
@@ -1315,25 +1319,28 @@ def test_requests_send_no_mode_and_drop_retired_fields_independent_of_auth(plugi
 
 
 @pytest.mark.parametrize("routing", [None, "direct", [], {}, {"provider": 7}, {"mode": ["direct"]}, {"mode": "turbo"}])
-def test_a_response_with_missing_or_unknown_routing_is_named_by_what_was_asked(plugin, stub, keyed, routing):
+def test_a_response_with_missing_or_unknown_routing_still_lists_what_the_answer_cites(plugin, stub, keyed, routing):
     provider = plugin.GrounderWebSearchProvider()
     stub.search_body = {"results": [RESULT], "routing": routing}
-    for turn, args, label in (("t1", {"query": "q"}, "Grounder provider"), ("t2", {"query": "q", "urls": [PAGE_A]}, "Grounder direct")):
+    for turn, args in (("t1", {"query": "q"}), ("t2", {"query": "q", "urls": [PAGE_A]})):
         shown = provider.search_tool(args)
         provider.after_tool("grounder_search", {"query": "q"}, shown, session_id="s", turn_id=turn)
-        assert provider.after_answer("A", session_id="s", turn_id=turn) == f"A\n\nSearched with {label} · 1 source"
+        out = provider.after_answer("A [1]", session_id="s", turn_id=turn)
+        assert out == "A [1]\n\nSources, provider:\n- [A](https://example.com/a) (example.com) · via Brave" and "Searched with" not in out
 
 
-def test_searches_of_one_answer_in_different_modes_name_each_mode_once(plugin, stub, keyed):
+def test_results_of_one_answer_in_different_modes_are_each_under_their_way(plugin, stub, keyed):
     provider = plugin.GrounderWebSearchProvider()
     for word, mode, source in (("one", "grounder-provider", "developer.mozilla.org"), ("two", "grounder-direct", "github.com"),
                                ("three", "grounder-provider", "developer.mozilla.org")):
-        stub.search_body = {"routing": {"mode": mode}, "results": [{**RESULT, "url": f"https://example.com/{word}"}],
-                            "topics": [{"id": word, "source": source, "reached": mode.split("-")[1]}]}
+        result = {**RESULT, "url": f"https://example.com/{word}", **({"provenance": {"provider": "grounder-direct"}} if mode == "grounder-direct" else {})}
+        stub.search_body = {"routing": {"mode": mode}, "results": [result], "topics": [{"id": word, "source": source, "reached": mode.split("-")[1]}],
+                            **({"direct": {"format": "summary", "pages": []}} if mode == "grounder-direct" else {})}
         shown = provider.search_tool({"query": word})
         provider.after_tool("grounder_search", {"query": word}, shown, session_id="s", turn_id="t")
-    assert provider.after_answer("A", session_id="s", turn_id="t") == (
-        "A\n\nSearched with Grounder provider, Grounder direct · via developer.mozilla.org, github.com · 3 sources")
+    assert provider.after_answer("A [1] [2] [3]", session_id="s", turn_id="t") == (
+        "A [1] [2] [3]\n\nSources, Grounder direct:\n- [A](https://example.com/two) (example.com) · summary\n\n"
+        "Sources, provider:\n- [A](https://example.com/one) (example.com) · via Brave\n- [A](https://example.com/three) (example.com) · via Brave")
 
 
 def test_the_documents_say_what_usage_context_is_for_and_how_to_turn_it_on(plugin):
@@ -1359,19 +1366,43 @@ def _card(plugin, stub, keyed, usage, turns=1):
     return provider.after_answer("A [1].", session_id="s", turn_id="t")
 
 
-def test_the_card_line_says_what_a_searchs_seconds_were_spent_doing(plugin, stub, keyed):
+def test_the_provider_heading_takes_the_time_of_its_sources_and_their_licence_check(plugin, stub, keyed):
     out = _card(plugin, stub, keyed, {"latency_ms": 1400, "steps": STEPS})
-    assert out.endswith("1 source · 1.4 s (choosing sources 600 ms, sources 450 ms, licence check 200 ms, answer 150 ms)")
+    assert out == "A [1].\n\nSources, provider (650 ms):\n- [A](https://example.com/a) (example.com) · via Brave"
 
 
-def test_the_card_line_names_only_the_steps_the_answer_carries_and_invents_no_remainder(plugin, stub, keyed):
-    assert _card(plugin, stub, keyed, {"latency_ms": 1400}).endswith("1 source · 1.4 s")  # an older API: no steps
+def test_a_heading_takes_only_the_steps_the_answer_carries_and_invents_no_time(plugin, stub, keyed):
+    assert _card(plugin, stub, keyed, {"latency_ms": 1400}).split("\n")[2] == "Sources, provider:"  # an older API: no steps
     out = _card(plugin, stub, keyed, {"latency_ms": 1400, "steps": [STEPS[1], {"step": "mystery", "latency_ms": 90}, {"step": "read", "latency_ms": 0}, {"step": "pages", "latency_ms": "9"}]})
-    assert out.endswith("1 source · 1.4 s (sources 450 ms)")
-    assert "other" not in out.lower() and "remain" not in out.lower()
+    assert out.split("\n")[2] == "Sources, provider (450 ms):"
 
 
-def test_a_grounder_direct_search_names_its_page_pick_and_page_read(plugin, stub, keyed):
+def test_a_grounder_direct_search_heading_takes_its_sources_page_pick_and_page_read(plugin, stub, keyed):
     steps = [{"step": "choose", "latency_ms": 800}, {"step": "sources", "latency_ms": 1500}, {"step": "pages", "latency_ms": 600}, {"step": "read", "latency_ms": 5800}, {"step": "answer", "latency_ms": 300}]
-    out = _card(plugin, stub, keyed, {"latency_ms": 9000, "steps": steps})
-    assert "9.0 s (choosing sources 800 ms, sources 1.5 s, page pick 600 ms, page read 5.8 s, answer 300 ms)" in out
+    stub.search_body = {**ROUTED, "routing": {"mode": "grounder-direct"}, "usage": {"latency_ms": 9000, "steps": steps}, "direct": {"format": "full-page", "pages": []},
+                        "results": [{**RESULT, "provenance": {"provider": "grounder-direct"}}]}
+    provider = plugin.GrounderWebSearchProvider()
+    provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t")
+    assert provider.after_answer("A [1].", session_id="s", turn_id="t") == "A [1].\n\nSources, Grounder direct (7.9 s):\n- [A](https://example.com/a) (example.com) · full-page"
+
+
+def test_a_web_search_s_results_are_under_the_web_fallback_with_why_and_what_its_checks_dropped(plugin, stub, keyed):
+    # GRO-1290: a search the web fallback answered reads "Sources, web fallback", with its time and why it ran, and the pages a disallowed signal dropped are in Tried.
+    stub.search_body = {**ROUTED, "note": plugin.provider.WEB_NOTES["low_score"], "usage": {"latency_ms": 4000, "steps": [{"step": "sources", "latency_ms": 900}, {"step": "web", "latency_ms": 2500}]},
+                        "topics": [{"id": "web", "source": "", "server": "tinyfish", "reached": "provider", "status": "ok", "dropped": [{"site": "reddit.com", "signal": "robots-rules"}]}],
+                        "results": [{**RESULT, "provenance": {"provider": "tinyfish", "topic": "web"}}]}
+    provider = plugin.GrounderWebSearchProvider()
+    provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t")
+    assert provider.after_answer("A [1].", session_id="s", turn_id="t") == (
+        "A [1].\n\nSources, web fallback (2.5 s, sources missed the answer):\n- [A](https://example.com/a) (example.com) · via TinyFish\n\n"
+        "Tried, not used:\n- reddit.com, web fallback: dropped, its robots rules refuse it")
+
+
+def test_a_page_read_on_this_mac_is_listed_under_grounder_direct_with_its_format_and_time(plugin, stub, keyed):
+    # GRO-1290: a page Grounder direct read on this Mac is no numbered result, so it is listed as read, where the "Grounder fetched" line was.
+    header = "[Grounder direct: read directly from www.copyright.gov on this Mac with Safari's user agent (Safari 27.2), HTTP 200, 7100 ms. No search provider was called.]\nFormat: full-page.\ntext"
+    read = json.dumps({"success": True, "data": {"web": [{"title": "Copyright record", "url": "https://www.copyright.gov/r", "description": header, "position": 1}], "grounder_notice": "direct"}})
+    provider = plugin.GrounderWebSearchProvider()
+    provider.after_tool("web_search", {"query": "https://www.copyright.gov/r"}, read, session_id="s", turn_id="t")
+    assert provider.after_answer("It was registered.", session_id="s", turn_id="t") == (
+        "It was registered.\n\nSources, Grounder direct (7.1 s):\n- [Copyright record](https://www.copyright.gov/r) (copyright.gov) · full-page")

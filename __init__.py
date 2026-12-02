@@ -8,7 +8,7 @@ time it runs in a profile, selects it where the user has chosen no backend (``_s
 ``hermes auth add grounder:grounder`` signs in to the ``oauth:`` client
 ``plugin.yaml`` declares, and Hermes stores, refreshes and attaches the grant, so
 this plugin keeps no credential of its own. Two hooks say on each result that Grounder served it, ask the
-model to cite a read Grounder served and end an answer that searched with the line Grounder's card shows. Two tools
+model to cite a read Grounder served and end an answer that searched with its Sources lists and Tried, not used list. Two tools
 carry what Hermes's ``web_search`` cannot: every option of Grounder's MCP search, and the topic catalog.
 Use /search to choose the page format or resolver. Grounder routes each search by the site's stored method; there is no choice of how to search.
 """
