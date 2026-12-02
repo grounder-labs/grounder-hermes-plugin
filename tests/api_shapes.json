@@ -631,6 +631,13 @@
        "server": "exa",
        "reached": "provider",
        "status": "empty"
+      },
+      {
+       "id": "k",
+       "source": "k.example",
+       "server": "exa",
+       "reached": "direct",
+       "status": "failed"
       }
      ],
      "direct": {
@@ -692,9 +699,10 @@
      "f.example, Exa: failed (spend cap)",
      "h.example, Grounder direct: not tried, no way in",
      "Exa: found nothing",
+     "k.example, Grounder direct: failed",
      "nytimes.com: closed to Grounder, its owner allows none of the ways Grounder reaches a site"
     ],
-    "lists": "Sources, Grounder direct:\n- [One](https://a.example/one) (a.example, Nov 30, 2026)\n\nSources, provider:\n- [Two](https://b.example/two) (b.example) · via Exa\n- [c.example](https://www.c.example/three) · via You.com\n\nTried, not used:\n- a.example, Grounder direct: not read, needs JavaScript\n- g.example, Grounder direct: not read, its robots rules refuse it\n- n.example, Grounder direct: not read, no reason given\n- d.example, Exa: found nothing\n- e.example, You.com: timed out\n- f.example, Exa: failed (spend cap)\n- h.example, Grounder direct: not tried, no way in\n- Exa: found nothing\n- nytimes.com: closed to Grounder, its owner allows none of the ways Grounder reaches a site"
+    "lists": "Sources, Grounder direct:\n- [One](https://a.example/one) (a.example, Nov 30, 2026)\n\nSources, provider:\n- [Two](https://b.example/two) (b.example) · via Exa\n- [c.example](https://www.c.example/three) · via You.com\n\nTried, not used:\n- a.example, Grounder direct: not read, needs JavaScript\n- g.example, Grounder direct: not read, its robots rules refuse it\n- n.example, Grounder direct: not read, no reason given\n- d.example, Exa: found nothing\n- e.example, You.com: timed out\n- f.example, Exa: failed (spend cap)\n- h.example, Grounder direct: not tried, no way in\n- Exa: found nothing\n- k.example, Grounder direct: failed\n- nytimes.com: closed to Grounder, its owner allows none of the ways Grounder reaches a site"
    },
    {
     "name": "provider only, nothing missed",
