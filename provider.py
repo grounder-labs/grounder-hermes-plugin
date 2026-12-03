@@ -81,7 +81,7 @@ READS_URL = f"{ORIGIN}/v1/direct/reads"  # where a read done on this Mac is told
 SETTINGS_URL = f"{ORIGIN}/v1/search/settings"  # the account's saved search setting, read and written with a key or the sign-in; the Routing page on grounder.net shows the same one
 OAUTH_ID = "grounder"  # the id of the oauth: entry in plugin.yaml
 SIGN_IN = f"hermes auth add grounder:{OAUTH_ID}"  # the plugin's key (its name), a colon, the entry's id
-USER_AGENT = "grounder-hermes/0.11.3"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
+USER_AGENT = "grounder-hermes/0.11.4"  # Grounder names these searches Hermes Agent; keep it on plugin.yaml's version
 KEY_ENV = "GROUNDER_API_KEY"
 BAD_KEY = (f"{KEY_ENV} holds a character no search key has (a space, a line break or a letter outside plain ASCII). "
            f"Set it again with `hermes config set {KEY_ENV} <key>`, or sign in with `{SIGN_IN}`.")
@@ -1742,7 +1742,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
         asks = _ASKS.get(_session(), "")
         local = direct_available()
         reading = bool(pages) or bool(site)
-        fmt = direct_formats.chosen(asked_format, asks or query, direct_format()) if reading else ""
+        fmt = direct_formats.chosen(asked_format, asks or query, direct_format())  # one rule for every read, a search's too
         if pages:
             return self._dev_search(query, fmt, pages=pages) if local else self._read_part(query, pages, fmt)
         payload = _options(args, query)

@@ -25,13 +25,14 @@ DIRECT_MODE = "grounder-direct"
 WORDS = {FULL: re.compile(r"\bfull[\s-]?page\b|\bwhole page\b|\bentire page\b|\bfull text\b", re.I),
          HIGHLIGHTS: re.compile(r"\bhighlights?\b|\bkey (?:points|passages|quotes)\b", re.I),
          SUMMARY: re.compile(r"\bsummar(?:y|ies|ize|ise|ized|ised)\b|\btl;?dr\b|\bsum (?:it |this |that )?up\b", re.I)}
-ANSWER = {FULL: "Format: full-page. Give the user the page's text as read, in full and in its order, without summarizing; leave out only menus, "
-                "buttons and other navigation lines. Then the address.",
-          HIGHLIGHTS: "Format: highlights. Answer with these quotes only, word for word as they appear on the page, as a bulleted list, each in quotation "
-                      "marks. Add no words of your own to them. Then the address.",
-          SUMMARY: "Format: summary. Give the user the AI summary below as it is, headed \"AI summary\". Then the address."}
-SUMMARY_FALLBACK = ("Format: summary. The AI summary could not be made here ({why}), so write it yourself: an AI-generated summary of the page in three to six "
-                    "sentences, headed \"AI summary\", covering what bears on the question. Then the address.")
+ANSWER = {FULL: "Format: full-page. Your reply is the page's text below, in full and in its order, with no summary and no words of your own; leave out only menus, "
+                "buttons and other navigation lines. End with the address.",
+          HIGHLIGHTS: "Format: highlights. Your reply is the quotes below, word for word as they appear on the page, as a bulleted list, each in quotation "
+                      "marks, with no words of your own. End with the address.",
+          SUMMARY: "Format: summary. Your reply is the AI summary below: a first line reading AI summary, then the summary as it is, then the address. "
+                   "State the answer nowhere else in the reply."}
+SUMMARY_FALLBACK = ("Format: summary. The AI summary could not be made here ({why}), so write it yourself from the page below: a first line reading AI summary, "
+                    "then three to six sentences covering what bears on the question, then the address. State the answer nowhere else in the reply.")
 SUMMARY_PROMPT = ("Summarize this web page for a reader. Start with one sentence saying what the page is and what it is about right now. Then give its "
                   "main points as three to six short bullet points, most important first, each a complete fact from the page with names and numbers kept. "
                   "{focus}Use only what the page says. Leave out menus, ads, sign-up prompts and other page furniture. Write no preamble and nothing about the "
@@ -206,6 +207,7 @@ def shape(header: str, text: str, fmt: str, question: str, url: str = "") -> str
     """A read's content in ``fmt``: the header line, how to answer, then the page's text (full-page), its quotes (highlights) or an AI summary of it
     (summary, written by the user's own active model; when that cannot be made, the page's text with the ask to write one)."""
     text = text.strip()
+    fmt = fmt if fmt in FORMATS else SUMMARY  # a read always has a format: never the full page by default
     if fmt == HIGHLIGHTS:
         found = highlights(text, question)
         body = "\n".join(f"- \"{p}\"" for p in found) if found else "(The page has no passage long enough to quote.)"
@@ -220,9 +222,10 @@ def shape(header: str, text: str, fmt: str, question: str, url: str = "") -> str
 
 
 def turn_words(fmt: Optional[str]) -> str:
-    """What the turn note adds when the user's words picked a format, or /search-direct-format saved one."""
+    """What the turn note adds when the user's words picked a format, or one is saved: how to answer with a page Grounder direct reads. It names no setting and
+    says nothing of itself, and holds for a page read here only: with none read, the answer has no format."""
     if not fmt:
         kept = saved()
-        return f" The user's /search-direct-format is {kept}: pages come back in it, and answer in it. {ANSWER[kept]}" if kept else ""
-    return (f" The user asked for the {fmt} format: call grounder_search with format \"{fmt}\" and the address in urls, "
-            f"and answer in that format. {ANSWER[fmt]}")
+        return f" When Grounder direct reads a page, {ANSWER[kept]}" if kept else ""
+    return (f" The user asked for the {fmt} format: call grounder_search with format \"{fmt}\" and the address in urls. "
+            f"When Grounder direct reads a page, {ANSWER[fmt]}")

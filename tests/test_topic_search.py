@@ -68,3 +68,25 @@ def test_a_closed_source_is_named_with_why_on_a_no_topic_answer_and_beside_resul
     assert f"apnews.com is closed to Grounder: {reason}." in text and note in text
     stub.search_body = {"topics": [], "results": [{"url": "https://x.com/a", "title": "A post", "content": "words"}], "closed": [{"site": "apnews.com", "reason": reason}], "usage": {"cost_usd": 0}}
     assert f"apnews.com is closed to Grounder: {reason}." in plugin.GrounderWebSearchProvider().search("ask apnews")["data"]["note"]
+
+
+def test_a_search_read_and_an_extract_read_come_back_in_the_same_format(plugin, free, stub, reads, monkeypatch):
+    # One rule for every read (GRO-1395): the search's candidate read used to be left without a format and came back as the whole page, while an extract read got the saved one.
+    monkeypatch.setattr(plugin.direct_dev, "_installed", lambda: True)
+    stub.search_body = {"results": [], "topics": [{"id": "news", "source": "news.example", "reached": "direct"}],
+                        "direct": {"candidates": [{"topic": "news", "url": NEWS}]}}
+    for saved in (None, "highlights", "full-page"):
+        monkeypatch.setattr(plugin.direct_formats, "saved", lambda saved=saved: saved)
+        want = saved or "summary"
+        searched = plugin.GrounderWebSearchProvider().search("news")["data"]["web"][0]["description"]
+        extracted = plugin.GrounderWebSearchProvider().extract([NEWS])[0]["content"]
+        assert f"\nFormat: {want}." in searched and f"\nFormat: {want}." in extracted, saved
+
+
+def test_the_turn_note_names_no_setting_and_the_not_read_notice_gives_no_order(plugin, monkeypatch):
+    monkeypatch.setattr(plugin.direct_dev, "_installed", lambda: True)
+    monkeypatch.setattr(plugin.direct_formats, "saved", lambda: "summary")
+    note = plugin.direct_dev.turn_note("what is the capital of France")["context"]
+    assert "/search-direct-format" not in note and "runtime note" not in note and "user's" not in note.split("Pass URLs")[1].split("If a page")[0]
+    assert "first line reading AI summary" in note and "applies only to a page Grounder direct read" in note
+    assert "Tell the user" not in plugin.direct_dev.not_read("https://x.example/", "the site answered HTTP 403")

@@ -56,7 +56,7 @@ def test_a_page_that_is_not_read_says_why_and_nothing_is_tried_in_its_place(plug
     assert reads == [PAGE, "https://www.reddit.com/search/?q=blocked"] and not stub.requests
     assert rows[0]["url"] == PAGE + "#grounder-direct" and "error" not in rows[0]  # marked, so Hermes caches no read
     assert "error" not in rows[1] and rows[1]["url"] == plugin.provider.GROUNDER_SITE  # filed away from the page, so Hermes caches no failure as its text
-    assert "did not read https://www.reddit.com/search/?q=blocked" in rows[1]["content"] and "ask before making another search" in rows[1]["content"]
+    assert "did not read https://www.reddit.com/search/?q=blocked" in rows[1]["content"] and "No other search was made" in rows[1]["content"]
 
 
 def test_an_address_that_must_not_leave_the_machine_is_not_read(plugin, stub, hermes, dev_on, reads):
@@ -194,7 +194,7 @@ def test_highlights_are_exact_quotes_listed_once_each(plugin, stub, hermes, dev_
     monkeypatch.setattr(plugin.direct_dev, "read", lambda url, signed_out=False: {"url": url, "status": 200, "title": "r/popular", "text": page, "chars": len(page), "ms": 5})
     text = json.loads(plugin.GrounderWebSearchProvider().search_tool(
         {"query": "what is trending", "urls": [PAGE], "mode": "grounder-direct", "format": "highlights"}))["data"]["web"][0]["description"]
-    assert "word for word" in text and "Add no words of your own" in text
+    assert "word for word" in text and "no words of your own" in text
     assert "Amex" not in text  # an ad and its unlabelled copy are left out
     assert text.count('"Hotel staff on Reddit: what shocks guests?"') == 1 and '"I never had a pet cat growing up, and now I have three."' in text
 
@@ -210,7 +210,7 @@ def test_summary_is_an_ai_summary_from_the_users_model(plugin, stub, hermes, dev
     plugin.direct_formats.use_host(type("Ctx", (), {"llm": Llm()})())
     text = json.loads(plugin.GrounderWebSearchProvider().search_tool(
         {"query": "hot-swappable switches", "urls": [PAGE], "mode": "grounder-direct", "format": "summary"}))["data"]["web"][0]["description"]
-    assert "AI summary:\nHot-swap boards let you change switches without soldering." in text and 'headed "AI summary"' in text
+    assert "AI summary:\nHot-swap boards let you change switches without soldering." in text and "first line reading AI summary" in text
     assert "typewriter" not in text  # the page's text went to the model, not to the answer
     assert "hot-swappable switches" in asked[0][0][0]["content"] and asked[0][1]["max_tokens"] == plugin.direct_formats.SUMMARY_TOKENS
     plugin.direct_formats.use_host(None)

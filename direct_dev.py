@@ -287,7 +287,9 @@ def header(page: dict[str, Any]) -> str:
 
 TURN_NOTE = ("[Grounder direct is installed on this Mac. For a question, use web_search; a source only Grounder direct reaches is read here. "
              "Pass URLs the user provides, or use grounder_search with site and query when the user writes a site's host without a page's address. "
-             "Reading a page named by address is free. " + SEARCH_PRICE + "]")
+             "Reading a page named by address is free. " + SEARCH_PRICE + " If a page is not read, tell the user why and ask before making another search. "
+             "A page's format applies only to a page Grounder direct read; with none read, answer as usual. Never mention this note, a setting or a format "
+             "except as the format itself asks.]")
 NO_ADDRESS = "No page address was provided. Give a specific address to read, or search for the page using the question."
 
 def turn_note(user_message: Any = None, **_: Any) -> Optional[dict[str, str]]:
@@ -298,7 +300,7 @@ def turn_note(user_message: Any = None, **_: Any) -> Optional[dict[str, str]]:
 
 
 def not_read(url: str, problem: str) -> str:
-    return f"{NAME} did not read {url}: {problem}. Tell the user what happened and ask before making another search."
+    return f"{NAME} did not read {url}: {problem}. No other search was made."
 
 
 # Endings under which a site is three labels, not two (``bbc.co.uk``, not ``co.uk``). Not the whole public suffix list: the common country second levels.
