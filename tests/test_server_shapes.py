@@ -61,6 +61,7 @@ def test_the_source_lists_are_the_servers(plugin, case):
     assert [provider._from(result, provider._format_of(answer)) for result in results] == case["from"]
     assert provider._tried(answer) == case["tried"]
     assert provider._headings(answer) == case["headings"]
-    used = [(provider._citation({"title": result["title"], "url": result["url"], "date": result["published_date"] or ""}, result["url"]), origin)
-            for result, origin in zip(results, case["from"])]
+    # A surface that cites by number gives each entry its number (GRO-1398); the case says whether this one does.
+    used = [(provider._citation({"title": result["title"], "url": result["url"], "date": result["published_date"] or ""}, result["url"]), origin, *([i + 1] if case.get("numbered") else []))
+            for i, (result, origin) in enumerate(zip(results, case["from"]))]
     assert provider._source_lists(used, case["tried"], case["headings"]) == case["lists"]

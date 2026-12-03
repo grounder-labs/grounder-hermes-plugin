@@ -345,14 +345,27 @@ def _cited(text: str) -> set[int]:
     return numbers
 
 
-_MARKDOWN = re.compile(r"([\\\[\]()*_`#<>|~!])")
+_ADDRESS_END = ".,;:!?)]}>'\"*_"
+
+
+def _cited_pages(text: str) -> set[str]:
+    """The pages an answer cites by address (GRO-1398): a Grounder direct read ends "Then the address", so its answer ends with the page's address, not a number. Each
+    address in the answer (bare or in a link, outside code), as ``_same_page`` keys."""
+    return {_same_page(address.rstrip(_ADDRESS_END)) for address in ADDRESS.findall(CODE.sub(" ", text))}
+
+
+# A title's characters that could end its link's text (square brackets, a backslash) or open markup (angle brackets, a backtick), each swapped for a look-alike (searched-with.ts
+# `plainTitle`): the classic CLI prints text raw, so an escape would show as a backslash (GRO-1398: "Example Show \\(TV\\)"). A parenthesis or an emphasis mark cannot end the
+# link or add a heading, list or address, so it stays as the page wrote it.
+_MARKDOWN = str.maketrans({"[": "(", "]": ")", "\\": "/", "<": "\u2039", ">": "\u203a", "`": "'"})
 _UNSEEN = ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")  # control, format (zero-width, right-to-left), surrogate, private, unassigned and line-separator characters
 
 
 def _plain(title: str) -> str:
-    """A title as one line of plain words: no control, zero-width or direction characters, and no markdown, so a page's title cannot add a link, a heading or a list to the answer."""
+    """A title as one line of plain words: no control, zero-width or direction characters, and nothing that could end its link or open markup, so a page's title cannot add a
+    link, a heading or a list to the answer, and nothing in it is a backslash a reader sees raw."""
     text = " ".join("".join(" " if char.isspace() else char for char in title if char.isspace() or unicodedata.category(char) not in _UNSEEN).split())
-    return _MARKDOWN.sub(r"\\\1", text)
+    return text.translate(_MARKDOWN)
 
 
 def _link(url: str) -> str:
@@ -382,20 +395,29 @@ def _sources_list(text: str, sources: dict[str, dict[str, Any]], tried: list[str
     A title and an address are a page's own words, so the list prints them defanged (``_plain``, ``_link``): a result is never listed under a ``javascript:``,
     ``file:`` or ``data:`` address, and a title cannot carry markup into the answer the user reads.
     """
-    used: list[tuple[str, str]] = []
+    used: list[tuple[str, str, int | None]] = []
     unread: list[str] = []
-    if not LISTED.search(text):
+    listed = bool(LISTED.search(text))
+    if not listed:
+        # A page read on this Mac is Grounder direct's whatever its search row says (a row the Mac read replaced carries no From), and it is listed as read with its format.
+        read = {_same_page(row["url"]): row for row in fetched or [] if row.get("url")}
+        def origin(source: dict[str, Any]) -> str:
+            row = read.get(_same_page(source["url"]))
+            return (DIRECT_NAME + (f" · {row['format']}" if row.get("format") else "")) if row else str(source.get("from") or "")
+        pages = _cited_pages(text)
+        # Cited by number, or by address: a source whose address the answer gives, or the address without its query (a page's own address, as the answer wrote it).
         cited = _cited(text) if sources else set()
         ordered = sorted(sources.values(), key=lambda source: source["n"])
+        named = {source["n"] for source in ordered if _same_page(source["url"]) in pages or _same_page(source["url"].split("?")[0]) in pages}
         # One plain bullet each, in the order of their numbers (Harlan, 2026-11-11, GRO-731: "a bullet point for each unnumbered"), never a bare title or link (Harlan, 2026-11-24,
-        # GRO-985: "site this in a profiessional way, not the hyperlink") and short (2026-11-26, GRO-1085): [Title](its link) (its site, its date).
-        used = [(_citation(source, link), str(source.get("from") or "")) for source in ordered if source["n"] in cited and (link := _link(source["url"]))]
-        unread = [_read_not_cited(source["url"]) for source in ordered if source["n"] not in cited and _way_from(str(source.get("from") or "")) == "direct"]
-        numbered = {_page_key(source["url"]) for source in ordered}
-        # A page read on this Mac is no numbered result, so it is listed as read (it was the "Grounder fetched" line before GRO-1290).
-        used += [(_citation({"title": row.get("title") or "", "url": row["url"]}, link), DIRECT_NAME + (f" · {row['format']}" if row.get("format") else ""))
-                 for row in fetched or [] if row.get("url") and _page_key(row["url"]) not in numbered and (link := _link(row["url"]))]
-    return _source_lists(used, list(dict.fromkeys([*unread, *(tried or [])])), heads)
+        # GRO-985: "site this in a profiessional way, not the hyperlink") and short (2026-11-26, GRO-1085): [Title](its link) (its site, its date), numbered as the answer cites it (GRO-1398).
+        used = [(_citation(source, link), origin(source), source["n"]) for source in ordered if (source["n"] in cited or source["n"] in named) and (link := _link(source["url"]))]
+        unread = [_read_not_cited(source["url"]) for source in ordered if source["n"] not in cited and source["n"] not in named and _way_from(origin(source)) == "direct"]
+        numbered = {_same_page(source["url"]) for source in ordered}
+        # A page read on this Mac that no search row carries is no numbered result, so it is listed as read (it was the "Grounder fetched" line before GRO-1290).
+        used += [(_citation({"title": row.get("title") or "", "url": row["url"]}, link), DIRECT_NAME + (f" · {row['format']}" if row.get("format") else ""), None)
+                 for row in fetched or [] if row.get("url") and _same_page(row["url"]) not in numbered and (link := _link(row["url"]))]
+    return _source_lists(used, list(dict.fromkeys([*unread, *(tried or [])])), heads, listed)
 
 
 DIRECT_NAME = "Grounder direct"
@@ -506,17 +528,30 @@ def _tried(body: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(lines))
 
 
-def _source_lists(used: list[tuple[str, str]], tried: list[str], heads: dict[str, str] | None = None) -> str:
-    """The two boxes under an answer: each source used, as (citation, where it came from), under the heading of its way, its line ending with the format it was read in
-    (Grounder direct) or " · via " and the server (provider, web fallback); then what was tried and not used. A list with nothing in it is left out."""
-    def line(citation: str, origin: str) -> str:
+def _without_why(head: str) -> str:
+    """A web fallback heading without the reason it ran (searched-with.ts ``withoutWhy``)."""
+    for why in FALLBACK_WHY.values():
+        head = head.replace(f", {why})", ")").replace(f" ({why})", "")
+    return head
+
+
+def _source_lists(used: list[tuple], tried: list[str], heads: dict[str, str] | None = None, listed: bool = False) -> str:
+    """The two boxes under an answer (searched-with.ts ``sourceLists``): each source used, as (citation, where it came from) or with its number as a third item, under the
+    heading of its way, its line starting with the number the answer cites it by and ending with the format it was read in (Grounder direct) or " · via " and the server
+    (provider, web fallback); then what was tried and not used, which sits under a Sources list: with none used and none the answer wrote itself (``listed``) it is left out. A list
+    with nothing in it is left out, and beside another list the web fallback's heading does not say why it ran."""
+    def line(citation: str, origin: str, n: int | None = None) -> str:
         way = _way_from(origin)
+        lead = f"- {f'[{n}] ' if n is not None else ''}{citation}"
         if way == "direct":
-            return f"- {citation}" + (f" · {origin[len(DIRECT_NAME) + 3:]}" if origin.startswith(DIRECT_NAME + " · ") else "")
+            return lead + (f" · {origin[len(DIRECT_NAME) + 3:]}" if origin.startswith(DIRECT_NAME + " · ") else "")
         server = origin[len(WEB_FROM):] if way == "web" else origin
-        return f"- {citation}" + (f" · via {server}" if server else "")
-    blocks = [((heads or {}).get(way) or _heading(way), [line(citation, origin) for citation, origin in used if _way_from(origin) == way]) for way in WAYS]
-    blocks.append((TRIED_HEADING, [f"- {one}" for one in tried]))
+        return lead + (f" · via {server}" if server else "")
+    ways = [((heads or {}).get(way) or _heading(way), [line(*one) for one in used if _way_from(one[1]) == way]) for way in WAYS]
+    several = sum(1 for _, lines in ways if lines) > 1
+    blocks = [(_without_why(title) if several and way == "web" else title, lines) for (title, lines), way in zip(ways, WAYS)]
+    if used or listed:
+        blocks.append((TRIED_HEADING, [f"- {one}" for one in tried]))
     return "\n\n".join("\n".join([title, *lines]) for title, lines in blocks if lines)
 
 
@@ -1316,6 +1351,12 @@ def _page_key(url: str, with_query: bool = True) -> str:
     return f"{host}{path}?{query}" if query else f"{host}{path}"
 
 
+def _same_page(url: str) -> str:
+    """A page's address as the lists under an answer tell two results apart (GRO-1398): ``_page_key`` without case and without a trailing slash anywhere, so one page a search
+    returned twice (``.../a`` and ``.../A/``, or ``?id=1`` and ``?id=1/``) is one numbered source and one line, not two."""
+    return _page_key(url).lower().rstrip("/")
+
+
 def _addresses(pages: list[str]) -> str:
     """The pages' addresses as a query, which asks nothing of them; only whole addresses, so that it stays a list of addresses within Grounder's limit."""
     query = " ".join(pages)
@@ -1657,7 +1698,7 @@ class GrounderWebSearchProvider(WebSearchProvider):
                 sources = self._sources.setdefault(turn, {})
                 _bounded(self._sources, REMEMBERED_TURNS)
                 for entry in served:
-                    key = _page_key(str(entry["url"]))
+                    key = _same_page(str(entry["url"]))
                     if key not in sources:
                         sources[key] = {"n": len(sources) + 1, "title": " ".join(str(entry.get("title") or "").split()), "url": str(entry["url"]),
                                         "source": str(entry.get("source") or ""), "date": str(entry.get("date") or ""),

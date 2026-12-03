@@ -798,13 +798,13 @@ def test_an_answer_that_searched_ends_with_its_two_boxes_once(plugin, stub, keye
     provider.after_tool("web_search", {"query": "q"}, shown, session_id="s", turn_id="t")
     # Two boxes and nothing after them (GRO-1290): the Sources lists by way, each heading with its time, then Tried, not used, where a source that failed is no line.
     assert provider.after_answer("The answer [1].\n", session_id="s", turn_id="t") == (
-        "The answer [1].\n\nSources, provider (1.2 s):\n- [A](https://example.com/a) (example.com) · via Brave\n\nTried, not used:\n- nytimes.com: closed to Grounder")
+        "The answer [1].\n\nSources, provider (1.2 s):\n- [1] [A](https://example.com/a) (example.com) · via Brave\n\nTried, not used:\n- nytimes.com: closed to Grounder")
     assert provider.after_answer("Again.", session_id="s", turn_id="t") is None
     # The answer comes back byte for byte with the tail after it, whatever it ends in: Hermes's CLI prints only what follows the text it streamed (GRO-727).
     for ending in ("", " ", "\n", "\n\n", "\n\n\n"):
         provider.after_tool("web_search", {"query": "q"}, shown, session_id="s", turn_id="t9")
-        out = provider.after_answer("The answer." + ending, session_id="s", turn_id="t9")
-        assert out.startswith("The answer." + ending) and out[len("The answer." + ending):].lstrip("\n").startswith("Tried, not used:")
+        out = provider.after_answer("The answer [1]." + ending, session_id="s", turn_id="t9")
+        assert out.startswith("The answer [1]." + ending) and out[len("The answer [1]." + ending):].lstrip("\n").startswith("Sources, provider")
         assert out.count("\n\n\n") == (1 if ending == "\n\n\n" else 0)
 
 
@@ -872,7 +872,7 @@ def _two_searches(plugin, stub, monkeypatch, clock, answer="A"):
 
 def test_every_search_of_a_turn_is_under_one_heading_whose_time_is_what_the_user_waited(plugin, stub, keyed, monkeypatch):
     # One after the other, the waits add up.
-    assert _two_searches(plugin, stub, monkeypatch, [10.0, 20.0], "A [1] [2]").startswith("A [1] [2]\n\nSources, provider (600 ms):\n- [A](https://example.com/one)")
+    assert _two_searches(plugin, stub, monkeypatch, [10.0, 20.0], "A [1] [2]").startswith("A [1] [2]\n\nSources, provider (600 ms):\n- [1] [A](https://example.com/one)")
 
 
 def test_searches_that_ran_together_share_their_time(plugin, stub, keyed, monkeypatch):
@@ -994,10 +994,10 @@ def test_the_plugin_writes_the_sources_lists_of_what_the_answer_cites_and_nothin
     provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t")
     answer = provider.after_answer("Wind is cheap [3], and cheaper still [1, 3].\n", session_id="s", turn_id="t")
     assert answer == ("Wind is cheap [3], and cheaper still [1, 3].\n\nSources, provider:\n"
-                      f"- [Title a]({PAGE_A}) (example.com) · via Brave\n- [Title c]({PAGE_C}) (example.com) · via Brave")
+                      f"- [1] [Title a]({PAGE_A}) (example.com) · via Brave\n- [3] [Title c]({PAGE_C}) (example.com) · via Brave")
     # A range counts each number in it, and a number no result has is left alone.
     provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t2")
-    assert "- [Title b]" in provider.after_answer("See [2-3] and [9].", session_id="s", turn_id="t2")
+    assert "- [2] [Title b]" in provider.after_answer("See [2-3] and [9].", session_id="s", turn_id="t2")
 
 
 def test_no_list_is_added_to_an_answer_that_wrote_its_own_or_cites_none(plugin, stub, keyed, in_chat):
@@ -1012,10 +1012,10 @@ def test_no_list_is_added_to_an_answer_that_wrote_its_own_or_cites_none(plugin, 
     provider.extract([PAGE_A])
     page = json.dumps({"results": [{"url": PAGE_A, "title": "T", "content": "x", "error": None}]})
     provider.after_tool("web_extract", {}, page, session_id="s", turn_id="t4")
-    assert provider.after_answer("Read [1].", session_id="s", turn_id="t4") == f"Read [1].\n\nSources, Grounder direct:\n- [T]({PAGE_A}) (example.com) · extracted"
+    assert provider.after_answer("Read [1].", session_id="s", turn_id="t4") == f"Read [1].\n\nSources, Grounder direct:\n- [1] [T]({PAGE_A}) (example.com) · extracted"
     # One it read and did not cite is in Tried, not used.
     provider.after_tool("web_extract", {}, page, session_id="s", turn_id="t5")
-    assert provider.after_answer("Read it.", session_id="s", turn_id="t5") == "Read it.\n\nTried, not used:\n- example.com, Grounder direct: read, not cited"
+    assert provider.after_answer("Read it.", session_id="s", turn_id="t5") is None  # nothing used: Tried has no list to sit under (GRO-1398)
 
 
 def test_a_host_that_names_no_turn_keeps_the_searchs_positions_and_the_model_writes_the_list(plugin, stub, keyed):
@@ -1040,7 +1040,7 @@ def test_a_search_that_names_a_page_reads_it_for_the_rest_of_the_query(plugin, s
                                                            "position": 1, "from": "Grounder direct"}]}}
     noted = json.loads(provider.after_tool("web_search", {"query": f"{PAGE_A}, books section list"}, json.dumps(result), session_id="s", turn_id="t"))
     assert noted["data"]["web"][0]["position"] == 1 and noted["cite_sources"] == plugin.provider.CITE_REQUEST
-    assert provider.after_answer("Two [1].", session_id="s", turn_id="t").startswith(f"Two [1].\n\nSources, Grounder direct:\n- [Jamie Oliver]({PAGE_A}) (example.com)")
+    assert provider.after_answer("Two [1].", session_id="s", turn_id="t").startswith(f"Two [1].\n\nSources, Grounder direct:\n- [1] [Jamie Oliver]({PAGE_A}) (example.com)")
 
 
 def test_a_search_of_addresses_alone_reads_them_against_the_search_that_found_them(plugin, stub, keyed):
@@ -1263,7 +1263,7 @@ def test_grounder_search_gets_the_two_boxes(plugin, stub, keyed):
     provider = plugin.GrounderWebSearchProvider()
     shown = provider.search_tool({"query": "q"})
     provider.after_tool("grounder_search", {"query": "q"}, shown, session_id="s", turn_id="t")
-    assert provider.after_answer("A [1]", session_id="s", turn_id="t") == "A [1]\n\nSources, provider:\n- [A](https://example.com/a) (example.com) · via Brave"
+    assert provider.after_answer("A [1]", session_id="s", turn_id="t") == "A [1]\n\nSources, provider:\n- [1] [A](https://example.com/a) (example.com) · via Brave"
 
 
 def test_a_hermes_that_refuses_the_tools_keeps_web_search(plugin):
@@ -1326,7 +1326,7 @@ def test_a_response_with_missing_or_unknown_routing_still_lists_what_the_answer_
         shown = provider.search_tool(args)
         provider.after_tool("grounder_search", {"query": "q"}, shown, session_id="s", turn_id=turn)
         out = provider.after_answer("A [1]", session_id="s", turn_id=turn)
-        assert out == "A [1]\n\nSources, provider:\n- [A](https://example.com/a) (example.com) · via Brave" and "Searched with" not in out
+        assert out == "A [1]\n\nSources, provider:\n- [1] [A](https://example.com/a) (example.com) · via Brave" and "Searched with" not in out
 
 
 def test_results_of_one_answer_in_different_modes_are_each_under_their_way(plugin, stub, keyed):
@@ -1339,8 +1339,8 @@ def test_results_of_one_answer_in_different_modes_are_each_under_their_way(plugi
         shown = provider.search_tool({"query": word})
         provider.after_tool("grounder_search", {"query": word}, shown, session_id="s", turn_id="t")
     assert provider.after_answer("A [1] [2] [3]", session_id="s", turn_id="t") == (
-        "A [1] [2] [3]\n\nSources, Grounder direct:\n- [A](https://example.com/two) (example.com) · summary\n\n"
-        "Sources, provider:\n- [A](https://example.com/one) (example.com) · via Brave\n- [A](https://example.com/three) (example.com) · via Brave")
+        "A [1] [2] [3]\n\nSources, Grounder direct:\n- [2] [A](https://example.com/two) (example.com) · summary\n\n"
+        "Sources, provider:\n- [1] [A](https://example.com/one) (example.com) · via Brave\n- [3] [A](https://example.com/three) (example.com) · via Brave")
 
 
 def test_the_documents_say_what_usage_context_is_for_and_how_to_turn_it_on(plugin):
@@ -1368,7 +1368,7 @@ def _card(plugin, stub, keyed, usage, turns=1):
 
 def test_the_provider_heading_takes_the_time_of_its_sources_and_their_licence_check(plugin, stub, keyed):
     out = _card(plugin, stub, keyed, {"latency_ms": 1400, "steps": STEPS})
-    assert out == "A [1].\n\nSources, provider (650 ms):\n- [A](https://example.com/a) (example.com) · via Brave"
+    assert out == "A [1].\n\nSources, provider (650 ms):\n- [1] [A](https://example.com/a) (example.com) · via Brave"
 
 
 def test_a_heading_takes_only_the_steps_the_answer_carries_and_invents_no_time(plugin, stub, keyed):
@@ -1383,7 +1383,7 @@ def test_a_grounder_direct_search_heading_takes_its_sources_page_pick_and_page_r
                         "results": [{**RESULT, "provenance": {"provider": "grounder-direct"}}]}
     provider = plugin.GrounderWebSearchProvider()
     provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t")
-    assert provider.after_answer("A [1].", session_id="s", turn_id="t") == "A [1].\n\nSources, Grounder direct (7.9 s):\n- [A](https://example.com/a) (example.com) · full-page"
+    assert provider.after_answer("A [1].", session_id="s", turn_id="t") == "A [1].\n\nSources, Grounder direct (7.9 s):\n- [1] [A](https://example.com/a) (example.com) · full-page"
 
 
 def test_a_web_search_s_results_are_under_the_web_fallback_with_why_and_what_its_checks_dropped(plugin, stub, keyed):
@@ -1394,7 +1394,7 @@ def test_a_web_search_s_results_are_under_the_web_fallback_with_why_and_what_its
     provider = plugin.GrounderWebSearchProvider()
     provider.after_tool("web_search", {"query": "q"}, json.dumps(provider.search("q")), session_id="s", turn_id="t")
     assert provider.after_answer("A [1].", session_id="s", turn_id="t") == (
-        "A [1].\n\nSources, web fallback (2.5 s, sources missed the answer):\n- [A](https://example.com/a) (example.com) · via TinyFish\n\n"
+        "A [1].\n\nSources, web fallback (2.5 s, sources missed the answer):\n- [1] [A](https://example.com/a) (example.com) · via TinyFish\n\n"
         "Tried, not used:\n- reddit.com, web fallback: dropped, its robots rules refuse it")
 
 

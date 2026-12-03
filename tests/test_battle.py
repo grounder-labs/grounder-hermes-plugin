@@ -70,7 +70,7 @@ def test_a_follow_up_that_searched_nothing_cites_nothing_by_number_and_gets_no_l
     stub.search_body = _routed(PAGE_A, PAGE_B)
     _hook(provider, "one", provider.search("one"), turn="t1")
     first = provider.after_answer("First [1] [2].", session_id="s", turn_id="t1")
-    assert f"- [Title a]({PAGE_A}) (example.com) · via Brave\n- [Title b]({PAGE_B}) (example.com) · via Brave" in first
+    assert f"- [1] [Title a]({PAGE_A}) (example.com) · via Brave\n- [2] [Title b]({PAGE_B}) (example.com) · via Brave" in first
     # Turn 2 made no search: whatever numbers it writes name nothing, so no list and no card line.
     assert provider.after_answer("As said, [2].", session_id="s", turn_id="t2") is None
     # The first turn's results were not kept for it, whichever order the turns are answered in.
@@ -86,7 +86,7 @@ def test_a_follow_up_that_searches_starts_again_at_1_and_lists_only_its_own_resu
     second = json.loads(_hook(provider, "two", provider.search("two"), turn="t2"))
     assert [row["position"] for row in second["data"]["web"]] == [1, 2]
     answer = provider.after_answer("Now [1] and [2]; the earlier [3] is not here.", session_id="s", turn_id="t2")
-    assert answer.split("\n\nTried")[0] == f"Now [1] and [2]; the earlier [3] is not here.\n\nSources, provider:\n- [Title c]({PAGE_C}) (example.com) · via Brave\n- [Title a]({PAGE_A}) (example.com) · via Brave"
+    assert answer.split("\n\nTried")[0] == f"Now [1] and [2]; the earlier [3] is not here.\n\nSources, provider:\n- [1] [Title c]({PAGE_C}) (example.com) · via Brave\n- [2] [Title a]({PAGE_A}) (example.com) · via Brave"
     # Page B was turn 1's, and a number turn 1 gave it names nothing in turn 2.
     assert PAGE_B not in answer
 
@@ -135,7 +135,7 @@ def test_a_sentence_that_starts_with_the_word_does_not_suppress_the_list(plugin,
     stub.search_body = _routed(PAGE_A)
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q"))
-    assert f"Sources, provider:\n- [Title a]({PAGE_A}) (example.com) · via Brave" in provider.after_answer(sentence, session_id="s", turn_id="t")
+    assert f"Sources, provider:\n- [1] [Title a]({PAGE_A}) (example.com) · via Brave" in provider.after_answer(sentence, session_id="s", turn_id="t")
 
 
 # --- 4: code is not a citation ---------------------------------------------------------------------------------------------------------------------
@@ -153,7 +153,7 @@ def test_a_citation_next_to_code_still_counts(plugin, stub, keyed):
     stub.search_body = _routed(PAGE_A)
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q"))
-    assert "- [Title a]" in provider.after_answer("Use `items[2]`, per the docs [1].", session_id="s", turn_id="t")
+    assert "- [1] [Title a]" in provider.after_answer("Use `items[2]`, per the docs [1].", session_id="s", turn_id="t")
 
 
 # --- 5: a closing bracket that is the address's own stays ----------------------------------------------------------------------------------------
@@ -337,15 +337,16 @@ def test_the_sources_list_prints_no_markup_and_no_address_that_is_not_http(plugi
     provider = plugin.GrounderWebSearchProvider()
     _hook(provider, "q", provider.search("q", 6))
     listed = provider.after_answer("[1] [2] [3] [4] [5] [6]", session_id="s", turn_id="t").split("Sources, provider:\n")[1].split("\n\nTried")[0]
-    lines = listed.splitlines()
-    # Only the three http(s) results are listed, each one link to an https:// address and nothing else: the title's own words are plain, every bracket and
-    # parenthesis in them escaped, so a title can add no link of its own.
-    cited = [re.fullmatch(r"- \[((?:\\.|[^\\\[\]])*)\]\((https://[^\s()<>\"]*)\)(?: \(([^()]*)\))? · via Brave", line) for line in lines]
+    # Each line starts with the number the answer cites it by (GRO-1398); the rest is compared without it.
+    lines = [re.sub(r"^- \[\d+\] ", "- ", line) for line in listed.splitlines()]
+    # Only the three http(s) results are listed, each one link to an https:// address and nothing else: the title's own words are plain, every square bracket,
+    # backslash, angle bracket and backtick in them swapped for a look-alike (never a backslash escape a raw CLI shows), so a title can add no link of its own.
+    cited = [re.fullmatch(r"- \[([^\\\[\]]*)\]\((https://[^\s()<>\"]*)\)(?: \(([^()]*)\))? · via Brave", line) for line in lines]
     assert len(lines) == 3 and all(cited)
     assert "file:///" not in listed and "data:text" not in listed
-    assert lines[0] == "- [Normal \\[1\\]\\(javascript:alert\\(1\\)\\) \\*\\*bold\\*\\* \\#\\# Sources - fake — https://evil.example](https://example.com/1) (example.com) · via Brave"
+    assert lines[0] == "- [Normal (1)(javascript:alert(1)) **bold** ## Sources - fake — https://evil.example](https://example.com/1) (example.com) · via Brave"
     assert "‮" not in listed and "​" not in listed
-    assert lines[1] == "- [Rtl evil zerowidth \\<b\\>x\\</b\\> \\`tick\\` \\| pipe \\_u\\_ \\~s\\~ \\#h](https://example.com/a%20b%E2%80%AE/%3Cx%3E%22y%22) (example.com) · via Brave"
+    assert lines[1] == "- [Rtl evil zerowidth ‹b›x‹/b› 'tick' | pipe _u_ ~s~ #h](https://example.com/a%20b%E2%80%AE/%3Cx%3E%22y%22) (example.com) · via Brave"
     assert lines[2] == "- [example.com](https://example.com/plain) · via Brave"
 
 
