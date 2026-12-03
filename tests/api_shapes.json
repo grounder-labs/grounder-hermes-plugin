@@ -369,7 +369,7 @@
    "counting_started_at": "-",
    "historical_count_known": false,
    "request_id": "-",
-   "citation_request": "Cite every result your answer uses by its \"Cite as\" line (its title linked, then its site and its date), in this answer and in every later one in this chat, not only the first."
+   "citation_request": "Cite every result your answer uses as a markdown link: [its title](its url exactly as given, with https://, and a \"(\" or \")\" in the url written %28 or %29), then its domain and its published_date in parentheses when it has one, like [Negligence](https://www.law.cornell.edu/wex/negligence) (law.cornell.edu, Oct 12, 2026). Never link a bare domain or leave a link without its title. Do the same in every later answer in this chat, not only the first."
   }
  },
  "display": {
