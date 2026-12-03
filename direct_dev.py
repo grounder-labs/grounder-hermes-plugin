@@ -218,6 +218,8 @@ def read(url: str) -> dict[str, Any]:
         if not second.get("problem"):
             second["resolved_from"] = url
             return second
+    if page.get("problem"):
+        page["title"] = ""  # a page not read has no title: the one the site answered with is its block page's ("Just a moment...", GRO-1394)
     return page
 
 

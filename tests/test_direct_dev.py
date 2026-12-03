@@ -231,6 +231,18 @@ def test_an_empty_script_only_page_is_reported_as_a_bot_check(plugin, monkeypatc
     assert "bot check" in problem and "Nothing was done to get past it" in problem
 
 
+def test_a_page_the_site_refused_has_no_title_so_its_block_pages_does_not_reach_a_source_row(plugin, monkeypatch):
+    import subprocess
+    monkeypatch.setattr(plugin.direct_dev, "_helper", lambda: (plugin.direct_dev.Path("/bin/echo"), ""))
+    monkeypatch.setattr(plugin.direct_dev, "user_agent", lambda: "Safari")
+    monkeypatch.setattr(plugin.direct_dev.sys, "platform", "darwin")
+    for status, text in ((403, "Enable JavaScript and cookies to continue"), (200, "Please verify you are human to continue")):
+        page = {"url": "https://www.etymonline.com/cn/word/carry-all", "status": status, "title": "Just a moment...", "text": text, "chars": len(text), "links": []}
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(page) + "\n", ""))
+        read = plugin.direct_dev.read("https://www.etymonline.com/cn/word/carry-all")
+        assert read["problem"] and read["title"] == ""
+
+
 def test_a_changed_format_drops_hermess_cached_grounder_searches(plugin, hermes, monkeypatch, dev_on):
     import sys
     import threading
